@@ -51,10 +51,10 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 
 | 能力 | 工具 | 说明 |
 |---|---|---|
-| 读取页面 | `browser_snapshot` | 结构化文本快照：标题/URL/正文/带 ref 的编号交互清单和表单值（敏感值掩码）；`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位任意元素并给出 ref 和选择器 |
+| 读取页面 | `browser_snapshot` | 结构化文本快照：标题/URL/正文/带 ref 的编号交互清单（含启发式可点击项与浮层选项）和表单值（敏感值掩码）；`delta: true` 只返回变化，`region` 用 CSS 选择器同时限定正文与清单，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位任意元素并给出 ref 和选择器 |
 | 截取可视区域 | `browser_screenshot` | 以 PNG 或 JPEG 截取受控标签页的可视区域，不遮盖字段；除非启用了完全控制，否则需要审批 |
-| 点击 | `browser_click` | 按 ref、编号或选择器点击；`clicks` 可取 1–3（`clicks: 2` 为双击）；支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 向目标或当前焦点输入文本（React/Vue 受控组件兼容）；`replace` 清空重填，`submit` 随后按下 Enter，`mode: "insert"` 在光标处插入，开启开发者工具后可用 `mode: "keystrokes"` 逐键输入 |
+| 点击 | `browser_click` | 按 ref、编号、选择器或可见文本 `text` 点击；`clicks` 可取 1–3（`clicks: 2` 为双击）；支持鼠标按键和修饰键。嵌套启发式带 `depth`；打开的日期面板会露出 `[overlay]` 选项 |
+| 文本 | `browser_type` | 向目标或当前焦点输入文本（React/Vue 受控组件兼容）；`replace` 清空重填，`submit` 随后按下 Enter，`mode: "insert"` 在光标处插入，开启开发者工具后可用 `mode: "keystrokes"` 逐键输入。隐藏的日期/下拉真实 input 会列出且值被掩码；写入它们不会驱动受控选择器 |
 | 按键 | `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦；`action: down/up` 跨调用按住，`repeat` 重复 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 | `browser_clipboard` | `write` 写入系统剪贴板（文本/HTML）；`paste` 以粘贴事件粘贴到页面，开启开发者工具后可用 `method: "system"` 发送真实快捷键 |
@@ -70,6 +70,14 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 | 继续生成 | 侧栏 | 宿主允许时，继续生成被中断的回复 |
 
 点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。开启开发者工具后，Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传；`browser_type` 和 `browser_press` 的 `trusted` 参数可强制使用原生或合成输入。自动共享页面内容时，快照之后的页面操作还可以附带返回它们引起的变化。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
+
+### 已知限制
+
+- Closed Shadow DOM 对内容脚本不可读。
+- 嵌套启发式控件带 `depth`；浅层点击无效时，应改点同链路上更高 depth 的项。
+- 打开的日期面板会露出 `[overlay]` 选项；年份/月份请用可见文本如 `2024` / `01`。
+- 视觉隐藏的 input 会列出且值始终掩码；用 `browser_type` 写入它们不会打开面板，也不会更新 React/Vue 组件状态，应点击面板单元格。
+- 浮层打开时，Enter 不会合成 form submit。
 
 ## 详细安装与使用
 

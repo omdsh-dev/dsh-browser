@@ -198,6 +198,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     description: 'Click 1-3 times. Default left.',
     parameters: {
       ...TARGET,
+      text: { type: 'string', description: 'Visible text when no ref or selector is available.' },
       button: { type: 'string', enum: ['left', 'right', 'middle'] },
       clicks: { type: 'number' },
       modifiers: MODIFIERS_PARAMETER,
