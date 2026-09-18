@@ -10,7 +10,17 @@
  * @module
  */
 
-import { pageText, truncate } from './extract.ts'
+import {
+  accessibleName,
+  documentHasOpenOverlay,
+  hasPointerCursor,
+  InvalidSelectorError,
+  isClickableTarget,
+  isVisible,
+  pageText,
+  querySelectorAllDeep,
+  truncate,
+} from './extract.ts'
 import { findElements, LocatorError, parseLocatorQuery, renderFound } from './find.ts'
 import type { ElementIds } from './ids.ts'
 import { dispatchPaste } from './paste.ts'
@@ -48,7 +58,12 @@ import {
   selectFeishuTable,
 } from './feishu-table.ts'
 import type { SnapshotBudget } from './snapshot.ts'
-import { buildSnapshot, renderSnapshot } from './snapshot.ts'
+import {
+  buildSnapshot,
+  renderSnapshot,
+  SnapshotInvalidSelectorError,
+  SnapshotRegionError,
+} from './snapshot.ts'
 import { formatElementRef, parseElementRef } from '../shared/element-ref.ts'
 
 /** A settled action result. */
@@ -174,7 +189,7 @@ function elementOrThrow(ids: ElementIds, index: number): Element {
 /** Error carrying a stable wire code. */
 export class ActionError extends Error {
   constructor(
-    readonly code: 'action-failed' | 'bad-args' | 'input-unavailable',
+    readonly code: 'action-failed' | 'bad-args' | 'input-unavailable' | 'no-match' | 'ambiguous-match',
     message: string,
   ) {
     super(message)
@@ -191,26 +206,203 @@ export class ActionError extends Error {
  * @returns the addressed element.
  */
 export function resolveActionTarget(args: Record<string, unknown>, ids: ElementIds): Element {
+  return resolveTarget(args, ids, { allowText: false, visibleOnly: false }).element
+}
+
+interface ResolvedTarget {
+  element: Element
+  label: string
+  skipScroll: boolean
+}
+
+/**
+ * Resolve ref/index | selector | text. Click may use visible text; other
+ * actions keep `text` as payload. Hidden matches stay addressable unless
+ * `visibleOnly` is set (click defaults to visible matches).
+ */
+function resolveTarget(
+  args: Record<string, unknown>,
+  ids: ElementIds,
+  options: { allowText: boolean; visibleOnly: boolean },
+): ResolvedTarget {
   const refId = localRefId(args.ref)
   const hasIndex = args.index !== undefined || refId !== undefined
-  const selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
-  if (hasIndex && selector !== undefined) {
-    throw new ActionError('bad-args', 'Provide either ref or selector, not both.')
+  const hasSelector = typeof args.selector === 'string' && args.selector !== ''
+  const hasTextTarget = options.allowText && typeof args.text === 'string' && args.text !== ''
+  const modes = [hasIndex, hasSelector, hasTextTarget].filter(Boolean).length
+  if (modes === 0) {
+    throw new ActionError(
+      'bad-args',
+      options.allowText
+        ? 'Provide exactly one of ref, selector, or text to address the element.'
+        : 'Provide ref or selector.',
+    )
   }
-  if (!hasIndex && selector === undefined) {
-    throw new ActionError('bad-args', 'Provide ref or selector.')
+  if (modes > 1) {
+    throw new ActionError('bad-args', 'ref, selector, and text addressing are mutually exclusive; provide only one.')
   }
-  if (hasIndex) return elementOrThrow(ids, refId ?? numberArg(args, 'index'))
-  let found: Element | null
-  try {
-    found = document.querySelector(selector as string)
-  } catch {
-    throw new ActionError('bad-args', `selector is not a valid CSS selector: ${String(selector)}`)
+  if (hasIndex) {
+    const index = refId ?? numberArg(args, 'index')
+    const el = elementOrThrow(ids, index)
+    return {
+      element: el,
+      label: typeof args.ref === 'string' && args.ref !== '' ? args.ref : formatElementRef(index),
+      skipScroll: !isVisible(el),
+    }
   }
-  if (found === null) {
-    throw new ActionError('action-failed', `No element matched selector: ${String(selector)}`)
+  if (hasSelector) {
+    const selector = args.selector as string
+    const allowHidden = args.allowHidden === true || options.visibleOnly === false
+    const nth = optionalNth(args)
+    let matches: Element[]
+    try {
+      matches = querySelectorAllDeep(document, selector)
+    } catch (error) {
+      if (error instanceof InvalidSelectorError) {
+        throw new ActionError('bad-args', error.message)
+      }
+      throw error
+    }
+    const candidates = allowHidden ? matches : matches.filter((el) => isVisible(el))
+    if (candidates.length === 0) {
+      throw new ActionError(
+        'no-match',
+        allowHidden
+          ? `No element matched selector: ${selector}`
+          : `No visible element matched selector: ${selector}. Pass allowHidden=true to target hidden matches.`,
+      )
+    }
+    if (nth !== undefined) {
+      if (nth < 0 || nth >= candidates.length) {
+        throw new ActionError(
+          'no-match',
+          `selector "${selector}" matched ${candidates.length} element(s); nth=${nth} is out of range (0..${candidates.length - 1}).`,
+        )
+      }
+      const el = candidates[nth]!
+      return { element: el, label: `selector "${selector}" nth=${nth}`, skipScroll: !isVisible(el) }
+    }
+    if (options.visibleOnly && candidates.length > 1) {
+      throw new ActionError('ambiguous-match', formatAmbiguous(selector, candidates))
+    }
+    const el = candidates[0]!
+    return { element: el, label: `selector "${selector}"`, skipScroll: !isVisible(el) }
   }
-  return found
+
+  const needle = (args.text as string).trim()
+  const exact = args.exact !== false
+  const nth = optionalNth(args)
+  const textMatches = findByVisibleText(needle, exact)
+  if (textMatches.length === 0) {
+    throw new ActionError('no-match', `No visible element matched text: "${needle}"`)
+  }
+  const chosen = nth !== undefined
+    ? (() => {
+      if (nth < 0 || nth >= textMatches.length) {
+        throw new ActionError(
+          'no-match',
+          `text "${needle}" matched ${textMatches.length} element(s); nth=${nth} is out of range (0..${textMatches.length - 1}).`,
+        )
+      }
+      return textMatches[nth]!
+    })()
+    : textMatches.length === 1
+    ? textMatches[0]!
+    : pickDeepestSmallest(textMatches)
+  if (nth === undefined && textMatches.length > 1 && !sameClickableLift(textMatches, chosen)) {
+    const lifts = textMatches.map((el) => liftClickable(el))
+    const unique = uniqueElements(lifts)
+    if (unique.length > 1) {
+      throw new ActionError('ambiguous-match', formatAmbiguous(`text "${needle}"`, unique))
+    }
+  }
+  const target = liftClickable(chosen)
+  return { element: target, label: `text "${needle}"`, skipScroll: false }
+}
+
+function optionalNth(args: Record<string, unknown>): number | undefined {
+  if (args.nth === undefined) return undefined
+  if (typeof args.nth !== 'number' || !Number.isInteger(args.nth) || args.nth < 0) {
+    throw new ActionError('bad-args', `nth must be a non-negative integer; received ${String(args.nth)}.`)
+  }
+  return args.nth
+}
+
+function formatAmbiguous(query: string, candidates: Element[]): string {
+  const preview = candidates.slice(0, 5).map((el, i) => {
+    const name = accessibleName(el)
+    return `  #${i}: ${el.tagName.toLowerCase()} "${name}"`
+  }).join('\n')
+  const more = candidates.length > 5 ? `\n  …and ${candidates.length - 5} more` : ''
+  return `Ambiguous match for ${query}: ${candidates.length} candidates. Pass nth to disambiguate.\n${preview}${more}`
+}
+
+function findByVisibleText(needle: string, exact: boolean): Element[] {
+  const matches: Element[] = []
+  const walk = (root: Document | Element | ShadowRoot): void => {
+    const nodes = root.querySelectorAll('*')
+    for (const el of nodes) {
+      if (!isVisible(el)) continue
+      const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+      const hit = exact ? text === needle : text.includes(needle)
+      if (hit) matches.push(el)
+      if (el.shadowRoot !== null) walk(el.shadowRoot)
+    }
+  }
+  walk(document)
+  return matches.filter((el) => !matches.some((other) => other !== el && el.contains(other)))
+}
+
+function pickDeepestSmallest(elements: Element[]): Element {
+  return elements.reduce((best, el) => {
+    const bestDepth = depthOf(best)
+    const depth = depthOf(el)
+    if (depth > bestDepth) return el
+    if (depth < bestDepth) return best
+    const bestArea = areaOf(best)
+    const area = areaOf(el)
+    return area < bestArea ? el : best
+  })
+}
+
+function depthOf(el: Element): number {
+  let depth = 0
+  let node: Element | null = el
+  while (node !== null) {
+    depth += 1
+    node = node.parentElement
+  }
+  return depth
+}
+
+function areaOf(el: Element): number {
+  const rect = el.getBoundingClientRect()
+  return Math.max(0, rect.width) * Math.max(0, rect.height)
+}
+
+function liftClickable(el: Element): Element {
+  let current: Element | null = el
+  for (let i = 0; i < 4 && current !== null; i += 1) {
+    if (isClickableTarget(current, hasPointerCursor)) return current
+    current = current.parentElement
+  }
+  return el
+}
+
+function sameClickableLift(elements: Element[], chosen: Element): boolean {
+  const lift = liftClickable(chosen)
+  return elements.every((el) => liftClickable(el) === lift)
+}
+
+function uniqueElements(elements: Element[]): Element[] {
+  const seen = new Set<Element>()
+  const out: Element[] = []
+  for (const el of elements) {
+    if (seen.has(el)) continue
+    seen.add(el)
+    out.push(el)
+  }
+  return out
 }
 
 /** React-compatible value write: native setter + input/change events. */
@@ -297,23 +489,23 @@ function snapshotAction(args: Record<string, unknown>, ctx: ActionContext): Acti
   const region = typeof args.region === 'string' && args.region !== ''
     ? args.region
     : typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
-  // A region that matches nothing must not look like an empty page.
-  let regionMiss = false
-  if (region !== undefined) {
-    try {
-      regionMiss = document.querySelector(region) === null
-    } catch {
-      throw new ActionError('bad-args', `region is not a valid CSS selector: ${region}`)
+  try {
+    // 基线在每次快照后都更新：delta 调用才能相对上一次（无论是否 delta）比较。
+    const view = buildSnapshot(ctx.ids, { delta, region, frameId: ctx.frameId ?? 0, budget: ctx.budget }, lastSnapshot)
+    lastSnapshot = view
+    return { text: renderSnapshot(view, delta) }
+  } catch (error) {
+    if (error instanceof SnapshotRegionError) {
+      const view = buildSnapshot(ctx.ids, { delta, frameId: ctx.frameId ?? 0, budget: ctx.budget }, lastSnapshot)
+      lastSnapshot = view
+      return {
+        text: `No element matched region selector "${region}"; showing the whole page.\n${renderSnapshot(view, delta)}`,
+      }
     }
-  }
-  // 基线在每次快照后都更新：delta 调用才能相对上一次（无论是否 delta）比较。
-  const view = buildSnapshot(ctx.ids, { delta, region, frameId: ctx.frameId ?? 0, budget: ctx.budget }, lastSnapshot)
-  lastSnapshot = view
-  const rendered = renderSnapshot(view, delta)
-  return {
-    text: regionMiss
-      ? `No element matched region selector "${region}"; showing the whole page.\n${rendered}`
-      : rendered,
+    if (error instanceof SnapshotInvalidSelectorError) {
+      throw new ActionError('bad-args', error.message)
+    }
+    throw error
   }
 }
 
@@ -343,8 +535,9 @@ function targetLabel(args: Record<string, unknown>, el: Element): string {
   if (typeof args.ref === 'string' && args.ref !== '') return args.ref
   const index = args.index
   if (typeof index === 'number' && Number.isInteger(index) && index >= 0) return formatElementRef(index)
-  const selector = typeof args.selector === 'string' ? args.selector : ''
-  return `${el.tagName.toLowerCase()} (${selector})`
+  if (typeof args.selector === 'string' && args.selector !== '') return `selector "${args.selector}"`
+  if (typeof args.text === 'string' && args.text !== '') return `text "${args.text}"`
+  return `${el.tagName.toLowerCase()}`
 }
 
 /**
@@ -375,6 +568,14 @@ function dispatchPointerClick(el: Element, clicks: number, button: number, modif
       }))
     }
     el.dispatchEvent(new MouseEvent('mousedown', { ...base, buttons, detail: count }))
+    const focusTarget = el instanceof HTMLElement ? focusableWithin(el) : null
+    if (focusTarget !== null) {
+      try {
+        focusTarget.focus({ preventScroll: true })
+      } catch {
+        focusTarget.focus()
+      }
+    }
     if (typeof PointerEvent === 'function') {
       el.dispatchEvent(new PointerEvent('pointerup', {
         ...base, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 0,
@@ -387,6 +588,19 @@ function dispatchPointerClick(el: Element, clicks: number, button: number, modif
   if (clicks >= 2 && button === 0) el.dispatchEvent(new MouseEvent('dblclick', { ...base, buttons: 0, detail: 2 }))
 }
 
+/** Prefer the addressed element, else a nested focusable control (picker input). */
+function focusableWithin(el: HTMLElement): HTMLElement | null {
+  if (el.tabIndex >= 0) return el
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+    return el
+  }
+  if (el.isContentEditable) return el
+  const nested = el.querySelector<HTMLElement>(
+    'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"], [contenteditable=""]',
+  )
+  return nested ?? el
+}
+
 async function clickAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
   const action = args.action
   if (action !== undefined && action !== 'click' && action !== 'dblclick') {
@@ -395,8 +609,9 @@ async function clickAction(args: Record<string, unknown>, ctx: ActionContext): P
       'action must be click or dblclick.',
     )
   }
-  const el = resolveActionTarget(args, ctx.ids)
-  const label = targetLabel(args, el)
+  const resolved = resolveTarget(args, ctx.ids, { allowText: true, visibleOnly: args.allowHidden !== true })
+  const el = resolved.element
+  const label = resolved.label
   if (el.matches(':disabled') || el.closest('button:disabled') !== null) {
     throw new ActionError('action-failed', `Element ${label} is disabled.`)
   }
@@ -413,7 +628,7 @@ async function clickAction(args: Record<string, unknown>, ctx: ActionContext): P
   if (clicks < 1 || clicks > 3) {
     throw new ActionError('bad-args', 'clicks must be 1, 2, or 3.')
   }
-  el.scrollIntoView({ block: 'center', behavior: 'instant' })
+  if (!resolved.skipScroll) el.scrollIntoView({ block: 'center', behavior: 'instant' })
   if (el instanceof HTMLAnchorElement && clicks === 1 && button === 0 && modifiers.length === 0) {
     const target = el.target.trim().toLowerCase()
     const sameFrameTarget = target === '' || target === '_self'
@@ -591,6 +806,11 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
     } else {
       setNativeValue(el, replace ? text : `${el.value}${text}`)
     }
+  } else if (el instanceof HTMLSelectElement) {
+    el.focus()
+    el.value = text
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
   } else if (isEditable(el)) {
     typeIntoContentEditable(el, text, replace, mode === 'insert')
   } else {
@@ -598,7 +818,7 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
   }
   if (args.submit === true && el instanceof HTMLElement) {
     await dispatchPageVisibleKey(el, 'Enter')
-    if (el instanceof HTMLInputElement && el.form !== null) {
+    if (el instanceof HTMLInputElement && el.form !== null && !documentHasOpenOverlay()) {
       el.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     }
   }
@@ -639,7 +859,13 @@ async function pressAction(args: Record<string, unknown>, ctx: ActionContext): P
   for (let count = 0; count < repeat; count += 1) {
     await dispatchPageVisibleKey(target, key, { modifiers, keydown, keyup })
   }
-  if (key === 'Enter' && action !== 'up' && target instanceof HTMLInputElement && target.form !== null) {
+  if (
+    key === 'Enter'
+    && action !== 'up'
+    && target instanceof HTMLInputElement
+    && target.form !== null
+    && !documentHasOpenOverlay()
+  ) {
     target.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   }
   const chord = modifiers.length === 0 ? key : `${modifiers.join('+')}+${key}`

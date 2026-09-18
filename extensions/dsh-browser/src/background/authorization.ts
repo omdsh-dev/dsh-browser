@@ -270,12 +270,16 @@ function summarizeAction(call: ToolCall, locale: UiLocale): string {
         ? `element ${safeInline(call.args.ref)}`
         : typeof call.args.selector === 'string'
           ? `selected element (${safeInline(call.args.selector)})`
-          : `element [${index}]`
+          : typeof call.args.text === 'string' && call.args.text !== '' && call.args.index === undefined
+            ? `element with text “${safeInline(call.args.text)}”`
+            : `element [${index}]`
       const targetZh = typeof call.args.ref === 'string' && call.args.ref !== ''
         ? `元素 ${safeInline(call.args.ref)}`
         : typeof call.args.selector === 'string'
           ? `选择器元素（${safeInline(call.args.selector)}）`
-          : `元素 [${index}]`
+          : typeof call.args.text === 'string' && call.args.text !== '' && call.args.index === undefined
+            ? `文本为「${safeInline(call.args.text)}」的元素`
+            : `元素 [${index}]`
       const gesture = typeof call.args.action === 'string' && call.args.action !== 'click' ? ` ${call.args.action}` : ''
       return localized(locale, `${gesture.trim() === '' ? 'Click' : gesture.trim()} ${target}${frame}`, `${gesture === '' ? '点击' : gesture.trim()} ${targetZh}${frame}`)
     }
