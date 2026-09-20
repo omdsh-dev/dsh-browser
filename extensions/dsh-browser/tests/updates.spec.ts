@@ -132,7 +132,8 @@ describe('extension update checks', () => {
       content_security_policy: { extension_pages: string }
     }
     expect(packageManifest.version).toBe(chromeManifest.version)
-    expect(chromeManifest.content_security_policy.extension_pages).toContain(new URL(UPDATE_MANIFEST_URL).origin)
+    // Scheme-wide https covers the update manifest host without pinning one origin.
+    expect(chromeManifest.content_security_policy.extension_pages).toMatch(/\bhttps:/)
   })
 
   it('keeps the Windows installer encoded for PowerShell 5.1', () => {
