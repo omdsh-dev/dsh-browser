@@ -151,6 +151,21 @@ Chrome 和 Edge 本机使用无需配置；Firefox 需要填写上述本地桥 t
 - 使用 Firefox 时，在设置中填写 `~/.dsh/ext-bridge-token` 中的 token。
 - 连接远程 DSH 时，通过 SSH 将远程回环桥接端口转发到本机相同端口，然后在设置中填写本地转发地址和桥接 token。例如，将远程 `43189` 端口转发到本机 `43189`，使用 `ws://127.0.0.1:43189/ext/bridge`。
 
+**远程 `--host 0.0.0.0` / 局域网部署**
+
+需要同时满足两点：
+
+1. **发现地址** — `/ext/bridge-config` 会按请求的 `Host`（以及存在时的 `X-Forwarded-*`）返回 `wsUrl`。访问 `http://192.168.2.185:3080/ext/bridge-config` 会得到 `ws://192.168.2.185:3080/ext/bridge`，而不再是对本机无意义的回环地址。
+2. **扩展 CSP** — 发布用的 manifest 默认只允许回环 `connect-src`。在远程客户端加载前，用额外 origin 重新构建扩展：
+
+```sh
+EXT_CONNECT_SRC='ws://192.168.2.185:* http://192.168.2.185:*' pnpm --filter dsh-browser-extension run build
+# 或 Firefox：
+EXT_CONNECT_SRC='ws://192.168.2.185:* http://192.168.2.185:*' pnpm --filter dsh-browser-extension run build:firefox
+```
+
+然后加载 `extensions/dsh-browser/dist/`（或 `dist-firefox/`），在面板中填写 `ws://192.168.2.185:3080/ext/bridge`，并粘贴主机上 `~/.dsh/ext-bridge-token` 的桥接 token。不要把 `dsh web --host 0.0.0.0` 暴露在不信任的网络上。
+
 ## 开发
 
 桥接插件和 Chrome/Edge/Firefox 扩展都属于本仓库 workspace；所有命令均在本仓库根目录执行。首次开发安装运行 `pnpm install`。

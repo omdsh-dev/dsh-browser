@@ -150,6 +150,21 @@ Local Chrome and Edge use requires no configuration; Firefox requires the local 
 - In Firefox, enter the token from `~/.dsh/ext-bridge-token` in Settings.
 - For a remote DSH instance, forward its loopback bridge port over SSH to the same local port, then enter the local forwarded address and bridge token in Settings. For example, forward remote port `43189` to local port `43189` and use `ws://127.0.0.1:43189/ext/bridge`.
 
+**Remote `--host 0.0.0.0` / LAN deployments**
+
+Two pieces must line up:
+
+1. **Bridge discovery URL** — `/ext/bridge-config` now answers with a `wsUrl` derived from the request `Host` (and `X-Forwarded-*` when present), so a client that reaches `http://192.168.2.185:3080/ext/bridge-config` receives `ws://192.168.2.185:3080/ext/bridge` instead of a useless loopback address.
+2. **Extension CSP** — the published manifests only allow `connect-src` to loopback. Rebuild the extension with extra origins before loading it on the remote client:
+
+```sh
+EXT_CONNECT_SRC='ws://192.168.2.185:* http://192.168.2.185:*' pnpm --filter dsh-browser-extension run build
+# or Firefox:
+EXT_CONNECT_SRC='ws://192.168.2.185:* http://192.168.2.185:*' pnpm --filter dsh-browser-extension run build:firefox
+```
+
+Then load `extensions/dsh-browser/dist/` (or `dist-firefox/`), set the panel bridge URL to `ws://192.168.2.185:3080/ext/bridge`, and paste the bridge token from `~/.dsh/ext-bridge-token` on the host. Do not expose `dsh web --host 0.0.0.0` on untrusted networks.
+
 ## Development
 
 The bridge plugin and Chrome/Edge/Firefox extension are both members of this repository's workspace. Run all commands from the repository root. For the first development installation, run `pnpm install`.

@@ -49,6 +49,7 @@ import {
 } from './protocol.ts'
 import { isLoopbackBindAddress, startDiscoveryBeacon, type DiscoveryBeacon } from './discovery-beacon.ts'
 import { isLoopbackAddress } from './server.ts'
+import { parseHttpHostHeader } from './bridge-url.ts'
 import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace } from './session-workspace.ts'
 import { purgeSessionFiles, type SessionPurgeDeps } from './session-purge.ts'
@@ -341,14 +342,26 @@ async function mountBridge(
     kind: 'exact',
     path: BRIDGE_CONFIG_PATH,
     auth: 'anonymous',
-    handler: (_req, res) => {
+    handler: (req, res) => {
       const port = beacon?.port ?? ctx.webServer.port
       if (typeof port !== 'number' || port < 1) {
         res.writeHead(503)
         res.end()
         return
       }
-      const body = JSON.stringify(bridgeConfigPayload(port, INSTANCE_INFO))
+      const payload = bridgeConfigPayload(port, INSTANCE_INFO)
+      const hostHeader = firstHeaderValue(req.headers['x-forwarded-host'])
+        ?? firstHeaderValue(req.headers.host)
+      const parsed = parseHttpHostHeader(hostHeader)
+      const hostname = parsed === undefined
+        ? '127.0.0.1'
+        : parsed.hostname === 'localhost' ? '127.0.0.1' : parsed.hostname
+      const forwardedProto = firstHeaderValue(req.headers['x-forwarded-proto'])
+      const secure = forwardedProto === 'https'
+        || (req.socket as { encrypted?: boolean }).encrypted === true
+      const hostLabel = hostname.includes(':') ? `[${hostname}]` : hostname
+      const wsUrl = `${secure ? 'wss:' : 'ws:'}//${hostLabel}:${String(port)}${BRIDGE_PATH}`
+      const body = JSON.stringify({ ...payload, wsUrl })
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(body)
     },
@@ -551,6 +564,21 @@ function readJsonBody(req: {
 
 type GatewayCandidate = Pick<TypertGatewayLike, 'invoke'> & {
   readonly wireStream?: TypertGatewayLike['wireStream']
+}
+
+/** First value of an HTTP header that may be a string or string[]. */
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed === '' ? undefined : trimmed
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const trimmed = entry.trim()
+      if (trimmed !== '') return trimmed
+    }
+  }
+  return undefined
 }
 
 /** Check the minimum supported Gateway contract before mounting the bridge. */
