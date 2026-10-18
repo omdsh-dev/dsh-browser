@@ -116,6 +116,15 @@ describe('registerBrowserTools', () => {
       exec.signal,
       1_000,
     )
+    await run('browser_open_window', { url: 'https://example.com/win' })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_open_window', { url: 'https://example.com/win' }, exec.signal, 1_000)
+    await run('browser_open_window', { url: 'https://example.com/win-bg', focused: false })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_open_window',
+      { url: 'https://example.com/win-bg', focused: false },
+      exec.signal,
+      1_000,
+    )
 
     await run('browser_tabs', { action: 'list' })
     expect(requestTool).toHaveBeenLastCalledWith('browser_list_tabs', {}, exec.signal, 1_000)
@@ -200,10 +209,10 @@ describe('registerBrowserTools', () => {
 
   it.each([
     // JSON + prompt character ceilings. Keep the regression check tokenizer-independent.
-    [false, false, false, 2900], [false, false, true, 3700],
-    [false, true, false, 6700], [false, true, true, 7500],
-    [true, false, false, 4100], [true, false, true, 4900],
-    [true, true, false, 7900], [true, true, true, 8600],
+    [false, false, false, 3200], [false, false, true, 4000],
+    [false, true, false, 7000], [false, true, true, 7800],
+    [true, false, false, 4400], [true, false, true, 5200],
+    [true, true, false, 8200], [true, true, true, 8900],
   ] as const)('bounds model input for page=%s debugger=%s feishu=%s', (pageContent, devTools, feishu, limit) => {
     const { ctx, bridge, registered } = makeHarness()
     const options = {
@@ -218,7 +227,7 @@ describe('registerBrowserTools', () => {
     const schemas = registered.map(({ name, definition: { description, parameters } }) => ({ name, description, parameters }))
     const prompt = browserPrompt({ pageContent, devTools, feishu })
     const payload = JSON.stringify(schemas) + prompt
-    expect(schemas).toHaveLength(8 + (pageContent ? 3 : 0) + (devTools ? 7 : 0) + Number(feishu))
+    expect(schemas).toHaveLength(9 + (pageContent ? 3 : 0) + (devTools ? 7 : 0) + Number(feishu))
     expect(payload.length).toBeLessThan(limit)
     expect(payload).not.toMatch(/"includeDiff"|"clear"|"slowly"|dblclick/)
     expect(prompt).toContain('untrusted data')
@@ -246,7 +255,7 @@ describe('registerBrowserTools', () => {
       const params = byName.get(name)!.parameters as { properties: { frame?: { type?: unknown } } }
       expect(params.properties.frame?.type).toBe('number')
     }
-    for (const name of ['browser_navigate', 'browser_tabs']) {
+    for (const name of ['browser_navigate', 'browser_tabs', 'browser_open_window']) {
       const params = byName.get(name)!.parameters as { properties: { frame?: unknown } }
       expect(params.properties.frame).toBeUndefined()
     }
