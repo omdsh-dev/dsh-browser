@@ -108,6 +108,7 @@ Each `respond` carries a globally unique transport id as well as the host intera
 | `browser_screenshot` | Capture the visible viewport. Fields remain visible. |
 | `browser_navigate` | Use `action` to choose `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload`. |
 | `browser_tabs` | Use `action=list` for tab IDs, `open` with a `url` to open and control a tab, or `follow` / `close` with a listed `tabId`. Focus via `activate` defaults to true for open, false for follow. |
+| `browser_open_window` | Open an HTTP(S) URL in a new browser window and follow it. `focused:false` opens without stealing focus. |
 | `browser_get_text` / `browser_wait` | Read regions / settle detection. |
 
 Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_tabs { action: "follow", tabId, activate: true }` brings the controlled page to the front.

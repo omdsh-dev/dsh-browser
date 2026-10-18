@@ -100,6 +100,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_scroll',
   'browser_navigate',
   'browser_tabs',
+  'browser_open_window',
   'browser_get_text',
   'browser_wait',
   'browser_clipboard',
@@ -365,6 +366,27 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     },
   })
 
+  const openWindow = (): ToolDefinition => defineTool({
+    name: 'browser_open_window',
+    description: 'Open an HTTP(S) URL in a new window as the controlled target. Prefer browser_tabs for a same-window tab.',
+    parameters: {
+      url: { type: 'string', required: true, description: 'Complete http or https URL.' },
+      focused: {
+        type: 'boolean',
+        description: 'Focus the window (default true).',
+      },
+    },
+    timeoutMs: options.toolTimeoutMs,
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const a = args as { url: string; focused?: boolean }
+      return call(exec, 'browser_open_window', {
+        url: requireUrl(a.url),
+        ...a.focused !== undefined ? { focused: a.focused } : {},
+      })
+    },
+  })
+
   const getText = (): ToolDefinition => defineTool({
     name: 'browser_get_text',
     description: `Read page or element text. ${UNTRUSTED_CONTENT_WARNING}`,
@@ -409,6 +431,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     scroll(),
     navigate(),
     tabs(),
+    openWindow(),
     ...read ? [getText()] : [],
     wait(),
     clipboard(),
