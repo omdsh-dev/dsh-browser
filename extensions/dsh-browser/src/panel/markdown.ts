@@ -9,7 +9,7 @@
  */
 
 import DOMPurify, { type Config } from 'dompurify'
-import { marked } from 'marked'
+import { Marked } from 'marked'
 
 const MARKDOWN_SANITIZE_OPTIONS = {
   ALLOWED_TAGS: [
@@ -23,10 +23,15 @@ const MARKDOWN_SANITIZE_OPTIONS = {
   ALLOW_DATA_ATTR: false,
 } satisfies Config
 
-marked.setOptions({
+const MARKDOWN = new Marked({
   gfm: true,
   // 聊天式文本：单个换行渲染为 <br>（与 DeepSeek 聊天界面的换行行为一致）。
   breaks: true,
+  renderer: {
+    checkbox({ checked }) {
+      return checked ? '☑ ' : '☐ '
+    },
+  },
 })
 
 /**
@@ -36,7 +41,7 @@ marked.setOptions({
  * @returns sanitized HTML fragment
  */
 export function renderMarkdown(source: string): string {
-  const html = marked.parse(source ?? '', { async: false }) as string
+  const html = MARKDOWN.parse(source ?? '', { async: false })
   const template = document.createElement('template')
   template.innerHTML = DOMPurify.sanitize(html, MARKDOWN_SANITIZE_OPTIONS)
   for (const link of template.content.querySelectorAll('a[href]')) {
