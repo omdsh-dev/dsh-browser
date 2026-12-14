@@ -21,7 +21,7 @@ test('Windows installer records Node, relays native frames, and unregisters only
   try {
     assert.equal((await readFile(path.join(directory, 'native-host/node-path.txt'), 'utf8')).trim(), process.execPath)
     const child = spawn(path.join(directory, 'native-host/DshNativeHost.exe'), [], {
-      env: { ...process.env, PATH: path.join(process.env.SystemRoot, 'System32') }, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, PATH: path.join(process.env.SystemRoot, 'System32') }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     })
     const chunks = []
     let diagnostics = ''
