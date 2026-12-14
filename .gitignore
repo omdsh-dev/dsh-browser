@@ -7,3 +7,6 @@ node_modules/
 **/dist-firefox/
 coverage/
 .artifacts/
+.pnpm-store/
+.tools/
+.DS_Store
