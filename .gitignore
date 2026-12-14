@@ -7,6 +7,9 @@ node_modules/
 **/dist-firefox/
 coverage/
 .artifacts/
+.pnpm-store/
+.tools/
+.DS_Store
 
 # Native messaging host: build output, install-rendered manifest, runtime state
 native-host/*.exe
