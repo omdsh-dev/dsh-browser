@@ -48,7 +48,7 @@ import {
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import { BridgeClient, type BridgeClaim, type BridgeState, type BridgeStopReason } from './bridge.ts'
+import { BridgeClient, type BridgeClaim, type BridgeProbeResult, type BridgeState, type BridgeStopReason } from './bridge.ts'
 import { createRpc } from './rpc.ts'
 import { discoverInstances, planDiscovery, readBridgeConfig } from './discovery.ts'
 import { frameDocumentKey, listTabFrames } from './frames.ts'
@@ -247,7 +247,7 @@ async function discoverBridgeUrl(
 }
 
 /** Avoid opening a noisy loopback WebSocket until the local bridge responds. */
-async function probeBridge(url: string, claim: BridgeClaim = 'replace'): Promise<boolean | 'upgrade-required'> {
+async function probeBridge(url: string, claim: BridgeClaim = 'replace'): Promise<BridgeProbeResult> {
   try {
     if (!isLocalBridgeAddress(url) && claim === 'replace') return true
     const target = new URL(url)
@@ -262,7 +262,9 @@ async function probeBridge(url: string, claim: BridgeClaim = 'replace'): Promise
       && (typeof payload !== 'object' || payload === null || !('idleClaim' in payload) || payload.idleClaim !== true)) {
       return 'upgrade-required'
     }
-    return !isLocalBridgeAddress(url) || parseBridgeConfigPayload(payload) !== undefined
+    if (!isLocalBridgeAddress(url)) return true
+    const config = parseBridgeConfigPayload(payload)
+    return config === undefined ? false : { url: config.wsUrl }
   } catch {
     return false
   }
@@ -313,10 +315,16 @@ const connectionMemoryReady = chrome.storage.local.get(CONNECTION_MEMORY_KEY).th
 function persistConnectionMemory(): Promise<void> {
   const memory = { yielded: [...yieldedBridgeUrls], retryAt: persistentRetryAt, discoveryFailures }
   const serialized = JSON.stringify(memory)
-  if (serialized === persistedConnectionMemory) return connectionPersistence
-  persistedConnectionMemory = serialized
-  connectionPersistence = connectionPersistence.then(() => chrome.storage.local.set({ [CONNECTION_MEMORY_KEY]: memory }))
-  return connectionPersistence
+  const write = connectionPersistence.then(async () => {
+    if (serialized === persistedConnectionMemory) return
+    await chrome.storage.local.set({ [CONNECTION_MEMORY_KEY]: memory })
+    persistedConnectionMemory = serialized
+  }).finally(() => {
+    // 本次错误继续传给调用方；队列结束后允许下一次操作重新写入。
+    if (connectionPersistence === write) connectionPersistence = Promise.resolve()
+  })
+  connectionPersistence = write
+  return write
 }
 
 function hasConnectionLease(): boolean {
@@ -1727,9 +1735,11 @@ async function startBridge(explicit = false): Promise<void> {
   connectionIssue = null
   let url = settings.bridgeUrl
   if (url !== '') {
-    if (isLocalBridgeAddress(url) && !await probeBridge(url)) {
+    if (isLocalBridgeAddress(url)) {
+      const resolved = await probeBridge(url)
       if (!lease()) return
-      url = await discoverBridgeUrl(lease, url) ?? ''
+      if (typeof resolved === 'object') url = resolved.url
+      else if (!resolved) url = await discoverBridgeUrl(lease, url) ?? ''
     }
   } else if (discoveryLatch !== 'not-found') {
     url = await discoverBridgeUrl(lease) ?? ''
@@ -1771,6 +1781,9 @@ async function startBridge(explicit = false): Promise<void> {
   }
   if (bridge === null) {
     const client = new BridgeClient({
+      onAddressResolved: (url) => {
+        connectedAddress = url
+      },
       onStateChange: (state) => {
         if (state !== 'connected') {
           cancelAllToolCalls()
@@ -2028,7 +2041,11 @@ chrome.runtime.onConnect.addListener((port) => {
             }
             if (hasConnectionLease()) {
               armBridgeKeepalive()
-              if (connectionChanged || modeChanged || settingsMsg.reconnect === true) {
+              if (modeChanged) {
+                bridge?.setReconnectClaim(persistentConnectionActive
+                  || (connectedAddress !== undefined && yieldedBridgeUrls.has(connectedAddress)) ? 'if-idle' : 'replace')
+              }
+              if (connectionChanged || settingsMsg.reconnect === true || (modeChanged && bridge?.state !== 'connected')) {
                 await startBridge(settingsMsg.reconnect === true)
               }
               broadcastStatus()

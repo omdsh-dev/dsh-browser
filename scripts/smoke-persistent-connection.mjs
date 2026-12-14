@@ -249,7 +249,8 @@ try {
   passed('default startup remains passive and closing a panel preserves an established connection')
 
   const enable = await openControl(alpha)
-  await settings(enable, { persistentConnection: true })
+  const savedHostUrl = `${hostUrl.replace('http:', 'ws:')}/ext/bridge`
+  await settings(enable, { bridgeUrl: savedHostUrl, persistentConnection: true })
   await waitFor(() => owner('Persistent Alpha'), 'persistent mode enabled')
   await enable.close()
   await alpha.context.serviceWorkers()[0].evaluate(() => chrome.alarms.clear('bridge-keepalive'))
@@ -259,6 +260,45 @@ try {
   await stopWorker(alpha)
   await waitFor(() => owner('Persistent Alpha'), 'alarm recovery after worker termination')
   passed('persistent mode reconnects after browser restart with no saved alarm and after worker termination')
+
+  const recoveredControl = await openControl(alpha)
+  const resolvedAddress = await waitFor(() => recoveredControl.evaluate(() => (
+    messages.findLast(message => message.type === 'status' && message.state === 'connected')?.address
+  )), 'resolved bridge address after restart')
+  assert.equal(resolvedAddress, bridgeUrl)
+  assert.equal((await storage(alpha, 'dshSettings')).bridgeUrl, savedHostUrl)
+  await settings(recoveredControl, { bridgeUrl: '' })
+  await waitFor(() => owner('Persistent Alpha'), 'automatic discovery restored')
+  passed('saved host URLs resolve to the advertised bridge endpoint across browser and worker restarts')
+
+  const quotaWorker = alpha.context.serviceWorkers()[0]
+  const memoryBeforeQuota = await storage(alpha, 'dshBridgeConnectionMemory')
+  await quotaWorker.evaluate(async () => {
+    globalThis.connectionWriteErrors = []
+    self.addEventListener('unhandledrejection', event => {
+      connectionWriteErrors.push(String(event.reason?.message ?? event.reason))
+    })
+    // 使用真实 storage 配额触发写入失败，保持浏览器 API 的原始行为。
+    await chrome.storage.local.set({ connectionQuotaFill: '' })
+    const available = chrome.storage.local.QUOTA_BYTES - await chrome.storage.local.getBytesInUse(null)
+    await chrome.storage.local.set({ connectionQuotaFill: 'x'.repeat(available) })
+  })
+  const quotaOwner = await connectSocket(false)
+  await waitFor(() => quotaWorker.evaluate(() => (
+    connectionWriteErrors.some(message => /quota/i.test(message))
+  )), 'connection memory write rejected by real storage quota', 15_000)
+  assert.deepEqual(await storage(alpha, 'dshBridgeConnectionMemory'), memoryBeforeQuota)
+  await quotaWorker.evaluate(() => chrome.storage.local.remove('connectionQuotaFill'))
+  await settings(recoveredControl, {}, true)
+  await waitFor(() => quotaOwner.closeCode() === 4000, 'explicit reconnect after storage recovery')
+  await waitFor(() => owner('Persistent Alpha'), 'connection recovered after storage quota was freed')
+  const persistedOwner = await connectSocket(false)
+  await waitFor(async () => (await storage(alpha, 'dshBridgeConnectionMemory'))?.yielded.includes(bridgeUrl), 'subsequent connection memory write')
+  await settings(recoveredControl, {}, true)
+  await waitFor(() => persistedOwner.closeCode() === 4000, 'ownership restored after successful persistence')
+  await waitFor(() => owner('Persistent Alpha'), 'owner restored after persistence regression')
+  await recoveredControl.close()
+  passed('storage quota failures are reported and later persistence and explicit reconnect recover')
 
   let beta = await launch('beta')
   let betaControl = await openControl(beta)
@@ -314,6 +354,13 @@ try {
       await waitFor(() => worker.evaluate(async () => Object.keys(await chrome.notifications.getAll()).length > 0), 'background approval notification', 15_000)
       approve = await openControl(alpha)
       const request = await waitFor(() => approve.evaluate(() => messages.find(message => message.type === 'approval.request')), 'pending approval', 15_000)
+      await approve.evaluate(() => { globalThis.modeChangeMessages = messages.length })
+      await settings(approve, { persistentConnection: false })
+      await settings(approve, { persistentConnection: true })
+      const states = await approve.evaluate(() => messages.slice(modeChangeMessages)
+        .filter(message => message.type === 'status').map(message => message.state))
+      assert.ok(states.length > 0)
+      assert.ok(states.every(state => state === 'connected'), JSON.stringify(states))
       await approve.evaluate(id => panelPort.postMessage({ type: 'approval.response', id, decision: 'allow-once' }), request.request.id)
     })(),
   ])
@@ -321,6 +368,7 @@ try {
   await settings(approve, { unrestrictedBrowserAccess: true, sharePageContent: 'auto' })
   await approve.close()
   passed('background read approvals notify the user and wait for an actual approval response')
+  passed('background-mode changes preserve the established connection and its pending tool approval')
 
   await worker.evaluate(() => chrome.storage.local.set({ dshPanelUiLocale: 'en' }))
   const ui = await alpha.context.newPage()

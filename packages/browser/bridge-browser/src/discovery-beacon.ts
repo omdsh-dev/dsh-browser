@@ -130,7 +130,8 @@ export async function startDiscoveryBeacon(
       await listen(server, port)
     } catch (error) {
       server.close()
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'EADDRINUSE' && code !== 'EACCES') throw error
       continue
     }
     // The beacon must never keep the process alive; the host server owns that.

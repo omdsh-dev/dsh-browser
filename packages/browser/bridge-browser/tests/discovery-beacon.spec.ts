@@ -1,4 +1,5 @@
 import { createServer, request, type Server } from 'node:http'
+import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { once } from 'node:events'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -14,6 +15,9 @@ import {
 const servers: Server[] = []
 const beacons: DiscoveryBeacon[] = []
 const acceptors: WebSocketServer[] = []
+// Linux 的低端口权限限制提供真实 EACCES；其他环境继续运行端口占用检查。
+const restrictsLowPorts = process.platform === 'linux' && process.getuid?.() !== 0
+  && Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) > 1
 
 async function startBeacon(ports: number[], info?: { pid: number; startedAt: string }): Promise<DiscoveryBeacon> {
   const acceptor = new WebSocketServer({ noServer: true })
@@ -152,6 +156,20 @@ describe('startDiscoveryBeacon', () => {
     expect(beacon.port).toBe(free)
     const response = await send(free, '/ext/bridge-config')
     expect(JSON.parse(response.body).wsUrl).toBe(`ws://127.0.0.1:${free}/ext/bridge`)
+  })
+
+  it.runIf(restrictsLowPorts)('moves to the next candidate after a real permission-denied bind', async () => {
+    const restricted = createServer()
+    servers.push(restricted)
+    const listening = once(restricted, 'listening')
+    restricted.listen(1, '127.0.0.1')
+    await expect(listening).rejects.toMatchObject({ code: 'EACCES' })
+
+    const free = await freePort()
+    const beacon = await startBeacon([1, free])
+    expect(beacon.port).toBe(free)
+    expect((await send(free, '/ext/bridge-config')).status).toBe(200)
+    await expect(startBeacon([1])).rejects.toThrow('no discovery port available')
   })
 
   it('serves only the config path over GET and HEAD', async () => {

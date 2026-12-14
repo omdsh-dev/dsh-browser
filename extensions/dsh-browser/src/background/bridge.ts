@@ -27,11 +27,13 @@ export interface BridgeSinks {
   onStateChange(state: BridgeState): void
   onFrame(frame: ServerFrame): void
   onHelloOk(caps: BridgeCaps): void
+  onAddressResolved?(url: string): void
   onStopped?(reason: BridgeStopReason): void
 }
 
 /** Resolve whether opening a WebSocket is expected to succeed. */
-type BridgeProbe = (url: string, claim: BridgeClaim) => Promise<boolean | 'upgrade-required'>
+export type BridgeProbeResult = boolean | 'upgrade-required' | { url: string }
+type BridgeProbe = (url: string, claim: BridgeClaim) => Promise<BridgeProbeResult>
 
 const BACKOFF_BASE_MS = 500
 const BACKOFF_MAX_MS = 10_000
@@ -106,6 +108,12 @@ export class BridgeClient {
     this.stop()
   }
 
+  /** 更新后续连接的申请方式，保留当前连接和进行中的工具调用。 */
+  setReconnectClaim(claim: BridgeClaim): void {
+    this.claim = claim
+    this.reconnectClaim = claim
+  }
+
   /** Whether a frame can be sent right now. */
   get connected(): boolean {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN
@@ -139,6 +147,11 @@ export class BridgeClient {
         this.emitState('reconnecting')
         await this.waitBeforeRetry()
         continue
+      }
+
+      if (typeof reachable === 'object') {
+        this.url = reachable.url
+        this.sinks.onAddressResolved?.(this.url)
       }
 
       const target = new URL(this.url)
