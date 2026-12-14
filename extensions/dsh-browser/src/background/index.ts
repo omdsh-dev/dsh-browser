@@ -329,7 +329,7 @@ function persistConnectionMemory(): Promise<void> {
 }
 
 function hasConnectionLease(): boolean {
-  return persistentConnectionActive || panelPorts.size > 0
+  return !nativeStopPending && !nativeServiceStopped && (persistentConnectionActive || panelPorts.size > 0)
 }
 
 function deferPersistentRetry(discoveryFailed = false): void {
@@ -1841,6 +1841,7 @@ async function startBridge(explicit = false): Promise<void> {
 }
 
 let nativeServiceStopped = false
+let nativeStopPending = false
 const nativeStateReady = chrome.storage.local.get('dshNativeServiceStopped').then((stored) => {
   nativeServiceStopped = stored.dshNativeServiceStopped === true
 })
@@ -2570,12 +2571,11 @@ async function startHostFromMenu(): Promise<void> {
   discoveryLatch = 'idle'
   persistDiscoveryLatch('idle')
   if (hasConnectionLease()) {
-    discoveryLatch = 'idle'
     await startBridge(true)
   }
-  notifyHost('dsh', result.running
-    ? (zh ? '本地服务已在运行' : 'The local service is already running')
-    : (zh ? '本地服务已启动，正在等待连接' : 'The local service is starting'))
+  notifyHost('dsh', result.spawned
+    ? (zh ? '本地服务已启动' : 'The local service was started')
+    : (zh ? '本地服务已在运行' : 'The local service is already running'))
 }
 
 /** Stop the service and drop the bridge connection with it. */
@@ -2583,9 +2583,19 @@ async function stopHostFromMenu(): Promise<void> {
   await Promise.all([settingsReady, nativeStateReady])
   const zh = getUiLocale() === 'zh'
   const target = connectedAddress ?? (settings.bridgeUrl || undefined)
-  const result = await requestHostStop(target)
+  if (nativeStopPending) return
+  nativeStopPending = true
+  bridgeStartRevision += 1
+  bridge?.suspendReconnect()
+  let result
+  try {
+    result = await requestHostStop(target)
+  } finally {
+    nativeStopPending = false
+  }
   if (!result.ok || result.stopped !== true) {
     notifyHost('dsh', `${zh ? '无法停止本地服务' : 'Cannot stop the local service'}: ${result.error ?? 'Service was not stopped'}`)
+    if (hasConnectionLease() && bridge?.state !== 'connected') await startBridge()
     return
   }
   if (connectedAddress !== undefined && connectedAddress !== target) {
@@ -2603,9 +2613,7 @@ async function stopHostFromMenu(): Promise<void> {
   rpc = null
   connectedAddress = undefined
   broadcastStatus()
-  notifyHost('dsh', result.stopped
-    ? (zh ? '本地服务已停止' : 'The local service was stopped')
-    : (zh ? '当前没有正在运行的服务' : 'No local service was running'))
+  notifyHost('dsh', zh ? '本地服务已停止' : 'The local service was stopped')
 }
 
 // contextMenus is required by the shipped manifest; the guard keeps a host
