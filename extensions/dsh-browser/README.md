@@ -55,6 +55,12 @@ See the root README for [installation, updates, startup, and uninstall](../../RE
 
 The side panel follows your system's light or dark appearance and updates when it changes.
 
+Open the sidebar to establish the default on-demand connection. An established connection can remain available after the sidebar closes; a disconnected connection needs the sidebar to reconnect.
+
+To use browser tools directly from DSH while the sidebar is closed, enable **Keep connected in the background** in the extension settings and save. The extension then connects at browser startup and recovers after service or worker restarts. When discovery finds no service, it retries after 30, 60, then 120 seconds. Both the extension and bridge service must support background connections; the settings page reports when the bridge needs an update.
+
+Only one browser profile can hold the connection. Background connections wait for the current owner to disconnect, including after a browser restart. **Reconnect** explicitly takes over using the saved settings. Page-sharing and approval settings continue to apply; pending approvals can use browser notifications when the sidebar is closed. Disabling background connection prevents later background recovery and preserves a healthy connection already established by the user.
+
 ## Composer controls: permission, model, commands, and skills
 
 The composer carries the same controls the Web GUI exposes, backed by Host
@@ -119,7 +125,7 @@ Chrome uses `sidePanel`; Firefox uses `sidebar_action`. Both request `storage` (
 
 ## Known limitations
 
-- Only one extension connection at a time. An unopened browser profile never claims it; if another open panel replaces a live connection, the replaced client yields instead of starting a reconnect fight.
+- Only one extension connection at a time. Background connection is opt-in and only claims an idle bridge. An explicit reconnect can take over; the replaced profile persists its yielded state across restarts.
 - Developer tools require Chrome 125+, a setting/session grant or per-call approval, and an available debugger connection. Chrome shows its debugging banner while the connection remains attached, including during network capture.
 - Tab affinity is global to that extension connection rather than per chat session.
 - Accessible cross-origin iframes are snapshotted and operated with stable `(frame, index)` addresses. Restricted or short-lived frames are reported as unavailable without failing the whole page snapshot.

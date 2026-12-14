@@ -142,7 +142,8 @@ async function start(reopen) {
   const response = await fetch(`${base}/ext/bridge-config`, { signal: AbortSignal.timeout(10_000) })
   assert.equal(response.status, 200)
   const config = await response.json()
-  assert.equal(config.wsUrl, base.replace('http:', 'ws:') + '/ext/bridge')
+  assert.ok(BEACON_PORTS.includes(Number(new URL(config.wsUrl).port)))
+  assert.equal(new URL(config.wsUrl).pathname, '/ext/bridge')
   // The host boots with `--port 0` exactly like DSH Desktop, so the fixed-port
   // discovery beacon is what lets the extension find this run. Its answer must
   // name the same single bridge URL, and it must not expose anything else.
@@ -158,11 +159,7 @@ async function start(reopen) {
         // No beacon on this candidate port.
       }
     }
-    // A developer machine may run DSH Desktop on an earlier beacon port, and
-    // its answer would otherwise be mistaken for this run's. Prefer the answer
-    // that names the host webserver this smoke actually started; fall back to
-    // the first beacon so a genuine mismatch still fails below.
-    return answers.find(body => body.wsUrl === config.wsUrl) ?? answers[0]
+    return answers.find(body => body.pid === host.pid)
   })()
   assert.ok(beacon, `no discovery beacon answered on ${BEACON_PORTS.join(', ')}`)
   assert.equal(beacon.wsUrl, config.wsUrl, 'beacon advertises the only real bridge URL')

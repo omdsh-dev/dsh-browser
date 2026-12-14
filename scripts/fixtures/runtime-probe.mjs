@@ -30,8 +30,7 @@ export async function apply(ctx, config) {
   }
   if (config.reopen) {
     assert.equal(ctx.sessions.get(config.sessionId), undefined, 'session must be cold after restart')
-    // A prepared observation calls the real cache.hydratePrepared, the exact
-    // failing boundary in #71. No mocked query, cache, or persistence services.
+    // 冷读取经过真实 sessionData 和持久化投影缓存。
     const observation = await ctx.sessionQuery.observeSession(config.sessionId)
     try {
       assert.equal(observation.source, 'prepared')

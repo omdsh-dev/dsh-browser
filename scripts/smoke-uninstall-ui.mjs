@@ -11,8 +11,8 @@ const { chromium } = require('playwright-core')
 const artifacts = join(root, '.artifacts', 'uninstall-ui')
 await mkdir(artifacts, { recursive: true })
 const directory = await mkdtemp(join(artifacts, 'run-'))
-const runtimeTmp = join(directory, 'runtime')
-await mkdir(runtimeTmp)
+// Chromium 的 Unix socket 路径有长度限制，临时目录直接放在工作区的 .artifacts 下。
+const runtimeTmp = await mkdtemp(join(root, '.artifacts', 'c-'))
 const results = []
 
 for (const mode of ['managed', 'checkout', 'unknown']) {
