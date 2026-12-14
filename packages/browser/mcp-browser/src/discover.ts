@@ -92,6 +92,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function originFromConfig(body: unknown): string | undefined {
   if (!isRecord(body)) return undefined
+  // Beacon answers point `wsUrl` at themselves (extension Origin bypass) and
+  // name the real host in `httpOrigin` for MCP `POST /ext/mcp`.
+  if (typeof body.httpOrigin === 'string') {
+    try {
+      return requireLoopbackOrigin(body.httpOrigin)
+    } catch {
+      return undefined
+    }
+  }
   const wsUrl = body.wsUrl
   if (typeof wsUrl !== 'string') return undefined
   let url: URL

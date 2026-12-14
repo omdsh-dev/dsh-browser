@@ -353,13 +353,19 @@ async function mountBridge(
     path: BRIDGE_CONFIG_PATH,
     auth: 'anonymous',
     handler: (_req, res) => {
-      const port = beacon?.port ?? ctx.webServer.port
+      const webPort = ctx.webServer.port
+      const port = beacon?.port ?? webPort
       if (typeof port !== 'number' || port < 1) {
         res.writeHead(503)
         res.end()
         return
       }
-      const body = JSON.stringify(bridgeConfigPayload(port, INSTANCE_INFO))
+      const body = JSON.stringify(bridgeConfigPayload(
+        port,
+        INSTANCE_INFO,
+        beacon !== undefined,
+        beacon !== undefined && typeof webPort === 'number' ? webPort : undefined,
+      ))
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(body)
     },
