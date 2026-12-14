@@ -1,4 +1,4 @@
-import type { BridgeState } from '../background/bridge.ts'
+import type { BridgeState, BridgeStopReason } from '../background/bridge.ts'
 import type { UiLocale } from '../i18n.ts'
 
 export interface PanelCopy {
@@ -6,6 +6,7 @@ export interface PanelCopy {
   status: Record<BridgeState, string>
   /** Status shown when the startup pass found no local dsh at all. */
   statusNotFound: string
+  connectionIssue: Record<BridgeStopReason, string>
   approval: {
     eyebrow: string
     readTitle: string
@@ -41,14 +42,11 @@ export interface PanelCopy {
     questionTitle: string
     questionBody: (controlled: string, active: string) => string
     keep: string
-    keepAlways: string
     follow: string
     /** Move the user's own tab back to the page the assistant is bound to. */
-    returnToAssistant: string
     backgroundTitle: (controlled: string) => string
     backgroundBody: (active: string) => string
     pinnedBody: (active: string) => string
-    askAgain: string
     followCurrent: string
     lostTitle: string
     lostBody: string
@@ -77,6 +75,10 @@ export interface PanelCopy {
     bridgeAddress: string
     bridgeHelp: string
     bridgePlaceholder: string
+    persistentConnection: string
+    persistentConnectionHelp: string
+    reconnect: string
+    reconnectHelp: string
     detect: string
     detectCancel: string
     detectHelp: string
@@ -107,6 +109,8 @@ export interface PanelCopy {
     approvalNotificationsHelp: string
     autoResumeSession: string
     autoResumeSessionHelp: string
+    askOnTabSwitch: string
+    askOnTabSwitchHelp: string
     trustedOrigins: string
     trustedOriginsHelp: string
     trustedOriginInput: string
@@ -178,8 +182,14 @@ export interface PanelCopy {
     copied: string
     copyError: string
   }
+  uninstall: {
+    title: string
+    runCommand: string
+    copyCommand: string
+    copied: string
+    copyError: string
+  }
   textSize: {
-    open: string
     title: string
     smaller: string
     larger: string
@@ -187,6 +197,8 @@ export interface PanelCopy {
     value: (percent: string) => string
   }
   app: {
+    starBanner: string
+    starBannerAction: string
     openSettings: string
     settings: string
     openSessions: string
@@ -198,10 +210,6 @@ export interface PanelCopy {
     deleteSessionConfirm: (title: string) => string
     deleteSessionFailed: (reason: string) => string
     deletePurgeFailed: (reason: string) => string
-    emptyTitle: string
-    emptyDescription: string
-    overviewPage: string
-    overviewPrompt: string
     assistant: string
     assistantWorking: string
     organizingResults: string
@@ -213,6 +221,7 @@ export interface PanelCopy {
     selectModel: string
     noModelsConfigured: string
     stopTurn: string
+    continueGeneration: string
     stoppingTurn: string
     addImages: string
     imageUnavailable: string
@@ -284,6 +293,12 @@ const EN: PanelCopy = {
     stopped: 'Disconnected',
   },
   statusNotFound: 'No service found',
+  connectionIssue: {
+    replaced: 'Connection taken over by another browser',
+    occupied: 'Waiting for the other browser to disconnect',
+    'upgrade-required': 'Update the dsh browser bridge to enable background connections',
+    'authentication-failed': 'Connection rejected: check the token in settings',
+  },
   approval: {
     eyebrow: 'Security check',
     readTitle: 'Allow page access?',
@@ -343,14 +358,11 @@ const EN: PanelCopy = {
     closedTab: 'Closed tab',
     questionTitle: 'Follow your current page?',
     questionBody: (controlled, active) => `It is still bound to “${controlled}”, while you moved to “${active}”. Browser actions are paused until you choose.`,
-    keep: 'Assistant stays on the original page',
-    keepAlways: 'Assistant stays & stop asking',
-    follow: 'Assistant follows the current page',
-    returnToAssistant: 'Jump back to the assistant page',
+    keep: 'Stay',
+    follow: 'Follow',
     backgroundTitle: () => 'Assistant stays on the original page',
     backgroundBody: (active) => `You are viewing “${active}”. Future browser actions still run on the original page.`,
     pinnedBody: (active) => `You are viewing “${active}”. Future browser actions still run on the original page, and switching tabs will not ask again.`,
-    askAgain: 'Ask on tab switch',
     followCurrent: 'Follow the current page',
     lostTitle: 'The controlled tab was closed',
     lostBody: 'Browser actions are paused to avoid operating the wrong page.',
@@ -379,6 +391,10 @@ const EN: PanelCopy = {
     bridgeAddress: 'Bridge address',
     bridgeHelp: 'Leave blank to detect a local service automatically',
     bridgePlaceholder: 'Auto-detect (desktop beacon 43189–43198 included)',
+    persistentConnection: 'Keep connected in the background',
+    persistentConnectionHelp: 'Connect when the browser starts and recover connections while the sidebar is closed. Only one browser can hold the connection. Background connections wait until it is available. Approval settings still apply.',
+    reconnect: 'Reconnect',
+    reconnectHelp: 'Connect using the saved settings and take over the connection if another browser is using it.',
     detect: 'Detect',
     detectCancel: 'Cancel',
     detectHelp: 'Probes this machine once and lists every local dsh instance.',
@@ -409,6 +425,8 @@ const EN: PanelCopy = {
     approvalNotificationsHelp: 'Notify you when an approval arrives while the side panel is closed',
     autoResumeSession: "Resume this page's conversation",
     autoResumeSessionHelp: 'Reopen the conversation associated with this tab and page path; other pages start a new conversation',
+    askOnTabSwitch: 'Ask when switching tabs',
+    askOnTabSwitchHelp: 'Ask whether the assistant should follow you to the new tab. When off, it always stays on its original page.',
     trustedOrigins: 'Always-allowed domains',
     trustedOriginsHelp: 'The approval dialog can trust a domain for the current side-panel session only. Domains added here permanently skip action confirmation when every known origin is trusted. Wildcards include the base domain and subdomains, and stay scoped to their scheme and port; `*.example.com` defaults to HTTPS.',
     trustedOriginInput: 'Domain to always trust (e.g. https://example.com or https://*.example.com)',
@@ -480,8 +498,14 @@ const EN: PanelCopy = {
     copied: 'Command copied',
     copyError: 'Could not copy the command. Run the installer from the original installation source instead.',
   },
+  uninstall: {
+    title: 'Uninstall dsh-browser',
+    runCommand: 'Run this command in Terminal.',
+    copyCommand: 'Copy uninstall command',
+    copied: 'Command copied',
+    copyError: 'Copy failed',
+  },
   textSize: {
-    open: 'Text size',
     title: 'Text size',
     smaller: 'Smaller text',
     larger: 'Larger text',
@@ -489,6 +513,8 @@ const EN: PanelCopy = {
     value: (percent) => `Text size ${percent}`,
   },
   app: {
+    starBanner: 'Find it useful?',
+    starBannerAction: 'Star it on GitHub →',
     openSettings: 'Open settings',
     settings: 'Settings',
     openSessions: 'Session history',
@@ -500,10 +526,6 @@ const EN: PanelCopy = {
     deleteSessionConfirm: (title) => `Delete “${title}”? Its conversation history will be removed permanently.`,
     deleteSessionFailed: (reason) => `Delete failed: ${reason}`,
     deletePurgeFailed: (reason) => `Removed from the list, but file cleanup failed (it may reappear after dsh restarts): ${reason}`,
-    emptyTitle: 'Hand me the current page',
-    emptyDescription: 'I can read the page, find information, and click, fill, or navigate for you.',
-    overviewPage: 'Give me an overview',
-    overviewPrompt: 'First give me an overview of the current page, tell me the most important information, and wait for my next instruction.',
     assistant: 'Assistant',
     assistantWorking: 'Assistant is working',
     organizingResults: 'Organizing results',
@@ -515,6 +537,7 @@ const EN: PanelCopy = {
     selectModel: 'Model',
     noModelsConfigured: 'No models yet — Host has no routable models.',
     stopTurn: 'Stop generating',
+    continueGeneration: 'Continue generating',
     stoppingTurn: 'Stopping…',
     addImages: 'Add images',
     imageUnavailable: 'This dsh host does not advertise image input',
@@ -588,6 +611,12 @@ const ZH: PanelCopy = {
     stopped: '未连接',
   },
   statusNotFound: '未找到服务',
+  connectionIssue: {
+    replaced: '连接已由其他浏览器接管',
+    occupied: '正在等待其他浏览器释放连接',
+    'upgrade-required': '请更新 dsh 浏览器桥接服务以启用后台连接',
+    'authentication-failed': '连接认证失败，请检查设置中的令牌',
+  },
   approval: {
     eyebrow: '安全检查',
     readTitle: '允许读取页面？',
@@ -647,14 +676,11 @@ const ZH: PanelCopy = {
     closedTab: '已关闭的标签页',
     questionTitle: '助手要跟随当前页面吗？',
     questionBody: (controlled, active) => `助手仍绑定“${controlled}”，你刚切到“${active}”。选择前，浏览器操作会暂停。`,
-    keep: '助手留在原页面',
-    keepAlways: '助手留在原页面并不再询问',
-    follow: '助手跟随当前页面',
-    returnToAssistant: '跳转回到助手页面',
+    keep: '留在原页',
+    follow: '跟随当前页',
     backgroundTitle: () => '助手仍在原页面',
     backgroundBody: (active) => `你正在查看“${active}”，后续浏览器操作仍会在原页面执行。`,
     pinnedBody: (active) => `你正在查看“${active}”，后续浏览器操作仍会在原页面执行；切换标签页时不会再询问。`,
-    askAgain: '切换标签页时重新询问',
     followCurrent: '改为跟随当前页面',
     lostTitle: '受控标签页已关闭',
     lostBody: '为避免操作错页，浏览器操作已暂停。',
@@ -683,6 +709,10 @@ const ZH: PanelCopy = {
     bridgeAddress: '桥地址',
     bridgeHelp: '留空时自动检测本机服务',
     bridgePlaceholder: '自动检测（含桌面版信标 43189–43198）',
+    persistentConnection: '保持后台连接',
+    persistentConnectionHelp: '浏览器启动后自动连接，侧边栏关闭时也会恢复连接。同一时间只有一个浏览器能够持有连接，后台连接会等待服务空闲。审批设置继续生效。',
+    reconnect: '重新连接',
+    reconnectHelp: '使用已保存的设置连接；如果其他浏览器正在使用连接，将主动接管。',
     detect: '自动检测',
     detectCancel: '取消',
     detectHelp: '探测一次本机，并列出所有本地 dsh 实例。',
@@ -713,6 +743,8 @@ const ZH: PanelCopy = {
     approvalNotificationsHelp: '侧栏关闭时收到审批请求，通过系统通知提醒你',
     autoResumeSession: '续接当前页面会话',
     autoResumeSessionHelp: '重新打开当前标签页此页面的会话；其他页面会新建会话',
+    askOnTabSwitch: '切换标签页时询问',
+    askOnTabSwitchHelp: '切换到其他标签页时，询问助手是否跟随。关闭后助手始终留在原页面。',
     trustedOrigins: '永久免确认域名',
     trustedOriginsHelp: '审批框可只信任本次侧栏会话。这里添加的域名仅在所有已知来源均受信任时免除操作确认。通配符包含主域及其子域，并严格区分协议和端口；`*.example.com` 默认使用 HTTPS。',
     trustedOriginInput: '要永久信任的域名（如 https://example.com 或 https://*.example.com）',
@@ -784,8 +816,14 @@ const ZH: PanelCopy = {
     copied: '命令已复制',
     copyError: '无法复制命令，请回到原安装来源重新运行安装脚本。',
   },
+  uninstall: {
+    title: '卸载 dsh-browser',
+    runCommand: '在终端运行以下命令。',
+    copyCommand: '复制卸载命令',
+    copied: '命令已复制',
+    copyError: '复制失败',
+  },
   textSize: {
-    open: '字号',
     title: '字号',
     smaller: '缩小字号',
     larger: '放大字号',
@@ -793,6 +831,8 @@ const ZH: PanelCopy = {
     value: (percent) => `字号 ${percent}`,
   },
   app: {
+    starBanner: '觉得好用？',
+    starBannerAction: '去 GitHub 点个 Star →',
     openSettings: '打开设置',
     settings: '设置',
     openSessions: '历史会话',
@@ -804,10 +844,6 @@ const ZH: PanelCopy = {
     deleteSessionConfirm: (title) => `确定删除「${title}」吗？对话历史将被永久移除。`,
     deleteSessionFailed: (reason) => `删除失败：${reason}`,
     deletePurgeFailed: (reason) => `已从列表移除，但文件清理失败（dsh 重启后可能再次出现）：${reason}`,
-    emptyTitle: '把当前页面交给我',
-    emptyDescription: '我可以阅读页面、查找信息，也可以替你点击、填写和导航。',
-    overviewPage: '先概览这个页面',
-    overviewPrompt: '请先概览当前页面，告诉我最重要的信息，并等待我的下一步指令。',
     assistant: '助手',
     assistantWorking: '助手正在处理',
     organizingResults: '正在整理结果',
@@ -819,6 +855,7 @@ const ZH: PanelCopy = {
     selectModel: '模型',
     noModelsConfigured: '暂无模型 — Host 尚未提供可用模型。',
     stopTurn: '停止生成',
+    continueGeneration: '继续生成',
     stoppingTurn: '正在停止…',
     addImages: '添加图片',
     imageUnavailable: '当前 dsh 宿主未声明图片输入能力',

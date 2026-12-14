@@ -2,8 +2,8 @@
  * `@yuxianglin/dsh-bridge-browser`: token-authenticated WebSocket bridge for
  * the browser extension plus the text-only `browser_*` tool set.
  *
- * The bridge mounts its own upgrade route (`/ext/bridge`) on the host
- * webserver, OUTSIDE the /api trust fence — so it brings its own bearer-token
+ * The bridge serves `/ext/bridge` on its loopback discovery server, with
+ * its own bearer-token
  * authentication (first frame `hello` within HELLO_TIMEOUT_MS). Extension
  * calls, Session streams, and Host waterfalls use dsh's Typert Gateway
  * and Connection services.
@@ -24,6 +24,8 @@ import type {} from '@deepseek-ai/dsh-attachment'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-session-query'
+import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type { WebRoute, WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { BridgeServer } from './server.ts'
@@ -34,6 +36,7 @@ import { registerBrowserDevTools } from './devtools-tools.ts'
 import {
   BEACON_PORTS,
   BRIDGE_CONFIG_PATH,
+  BRIDGE_IDLE_PATH,
   BRIDGE_PATH,
   bridgeConfigPayload,
   DEFAULT_SNAPSHOT_MAX_CHARS,
@@ -99,16 +102,18 @@ export interface Config {
   /** Defer real session creation until the first prompt. Defaults to true. */
   deferSessionCreate?: boolean
   /**
-   * Advertise a fixed-port discovery beacon on loopback. Defaults to true:
-   * DSH Desktop assigns a random port, so without a beacon the extension can
-   * only find this host by scanning the ephemeral range.
+   * Serve discovery and extension WebSocket upgrades on loopback. Defaults
+   * to true; browser extensions require this endpoint on DSH 0.3.
    */
   beacon?: boolean
   /** Candidate beacon ports, tried in order. Defaults to {@link BEACON_PORTS}. */
   beaconPorts?: number[]
 }
 
-export const Config: z<Config> = z.object({
+/** The shape after schemastery applies its defaults to every field. */
+type ResolvedConfig = Required<Omit<Config, 'token'>> & Pick<Config, 'token'>
+
+export const Config: z<Config, ResolvedConfig> = z.object({
   token: z.string(),
   toolTimeoutMs: z.number().step(1).min(1).default(DEFAULT_TOOL_TIMEOUT_MS),
   snapshotMaxChars: z.number().step(1).min(MIN_SNAPSHOT_MAX_CHARS).default(DEFAULT_SNAPSHOT_MAX_CHARS),
@@ -120,82 +125,36 @@ export const Config: z<Config> = z.object({
   beaconPorts: z.array(z.number().step(1).min(1).max(65535)).default([...BEACON_PORTS]),
 })
 
-/** The shape after schemastery applies its defaults to every field. */
-type ResolvedConfig = Required<Omit<Config, 'token'>> & Pick<Config, 'token'>
-
-/** Configured budgets must be positive integers. Exported for validation tests. */
-export function assertPositiveInteger(name: string, value: number): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`bridge-browser: ${name} must be a positive integer`)
-  }
-}
-
-/**
- * Apply defaults and direct-call validation at the plugin boundary.
- * @param config - Loader-resolved or directly supplied plugin configuration.
- * @returns a complete configuration ready for runtime use.
- */
-export function resolveConfig(config: Config): ResolvedConfig {
-  const resolved: ResolvedConfig = {
-    ...(config.token === undefined ? {} : { token: config.token }),
-    toolTimeoutMs: config.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
-    snapshotMaxChars: config.snapshotMaxChars ?? DEFAULT_SNAPSHOT_MAX_CHARS,
-    maxInteractiveItems: config.maxInteractiveItems ?? DEFAULT_MAX_INTERACTIVE_ITEMS,
-    devToolsMaxChars: config.devToolsMaxChars ?? DEFAULT_DEVTOOLS_MAX_CHARS,
-    sessionWorkspacePath: config.sessionWorkspacePath ?? DEFAULT_SESSION_WORKSPACE_PATH,
-    deferSessionCreate: config.deferSessionCreate ?? DEFAULT_DEFER_SESSION_CREATE,
-    beacon: config.beacon ?? DEFAULT_BEACON,
-    beaconPorts: [...(config.beaconPorts ?? BEACON_PORTS)],
-  }
-  if (resolved.beacon && resolved.beaconPorts.length === 0) {
-    throw new Error('bridge-browser: beaconPorts must name at least one port when the beacon is enabled')
-  }
-  for (const port of resolved.beaconPorts) {
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new Error(`bridge-browser: beaconPorts must contain integers from 1 through 65535, got ${String(port)}`)
-    }
-  }
-  assertPositiveInteger('toolTimeoutMs', resolved.toolTimeoutMs)
-  assertPositiveInteger('snapshotMaxChars', resolved.snapshotMaxChars)
-  if (resolved.snapshotMaxChars < MIN_SNAPSHOT_MAX_CHARS) {
-    throw new Error(`bridge-browser: snapshotMaxChars must be at least ${MIN_SNAPSHOT_MAX_CHARS}`)
-  }
-  assertPositiveInteger('maxInteractiveItems', resolved.maxInteractiveItems)
-  assertPositiveInteger('devToolsMaxChars', resolved.devToolsMaxChars)
-  if (resolved.devToolsMaxChars < MIN_SNAPSHOT_MAX_CHARS) {
-    throw new Error(`bridge-browser: devToolsMaxChars must be at least ${MIN_SNAPSHOT_MAX_CHARS}`)
-  }
-  return resolved
-}
-
 /**
  * Mount the bridge: resolve the token, register the upgrade route, the tool
  * set, and an optional system-prompt section, all effect-scoped for HMR.
  *
  * @param ctx - Cordis context.
- * @param config - plugin config (schema defaults applied).
+ * @param resolved - Cordis 完成校验与默认值填充的配置。
  */
-export async function apply(ctx: Context, config: Config): Promise<void> {
-  const resolved = resolveConfig(config)
+export async function apply(ctx: Context, resolved: ResolvedConfig): Promise<void> {
+  if (resolved.beacon && resolved.beaconPorts.length === 0) {
+    throw new Error('bridge-browser: beaconPorts must name at least one port when the beacon is enabled')
+  }
 
   const gateway = ctx.get('typertGateway') as unknown as GatewayCandidate | undefined
   const connection = ctx.get('connection') as unknown as HostConnectionLike | undefined
   if (gateway === undefined || !hasRemoteWireStream(gateway)) {
-    throw new Error('bridge-browser: dsh 0.2.1-rc.5 is required (Gateway wireStream unavailable)')
+    throw new Error('bridge-browser: dsh 0.3.0-rc.1 is required (Gateway wireStream unavailable)')
   }
   if (connection === undefined || typeof connection.createPeer !== 'function') {
-    throw new Error('bridge-browser: dsh 0.2.1-rc.5 is required (connection.createPeer unavailable)')
+    throw new Error('bridge-browser: dsh 0.3.0-rc.1 is required (connection.createPeer unavailable)')
   }
   const tokenRes = await resolveToken(resolved.token)
-  mountBridge(ctx, resolved, tokenRes, createRemoteHostApi(gateway, connection))
+  await mountBridge(ctx, resolved, tokenRes, createRemoteHostApi(gateway, connection))
 }
 
-function mountBridge(
+async function mountBridge(
   ctx: Context,
   resolved: ResolvedConfig,
   tokenRes: Awaited<ReturnType<typeof resolveToken>>,
   hostApi: BrowserHostApi,
-): void {
+): Promise<void> {
   // Workspace grouping wraps the gateway create; session deferral wraps the
   // result so materialization at first prompt still flows through grouping.
   const api = withSessionDeferral(
@@ -247,6 +206,14 @@ function mountBridge(
         return persistence.open(id as Parameters<typeof persistence.open>[0], 'write')
       },
       archiveSession: async (id) => {
+        const workspace = await api.call({
+          rpcId: randomUUID(), method: 'workspace.list', payload: {}, signal: new AbortController().signal,
+        })
+        if (!workspace.ok) throw new Error(workspace.error.message)
+        if (!isRecord(workspace.value) || !Array.isArray(workspace.value.archivedSessionIds)) {
+          throw new TypeError('workspace.list returned an invalid archive set')
+        }
+        const wasArchived = workspace.value.archivedSessionIds.includes(id)
         const archived = await api.call({
           rpcId: randomUUID(),
           method: 'workspace.archiveSession',
@@ -254,6 +221,23 @@ function mountBridge(
           signal: new AbortController().signal,
         })
         if (!archived.ok) throw new Error(archived.error.message)
+        if (wasArchived) return
+        return async () => {
+          const restored = await api.call({
+            rpcId: randomUUID(), method: 'workspace.unarchiveSession', payload: { sessionId: id },
+            signal: new AbortController().signal,
+          })
+          if (!restored.ok) throw new Error(restored.error.message)
+        }
+      },
+      waitForArchiveCleanup: async (id) => {
+        const worktrees = ctx.get('worktrees')
+        if (worktrees === undefined) return
+        const sessionId = id as Parameters<typeof worktrees.cleanupOf>[0]
+        const pending = await worktrees.cleanupOf(sessionId, null)
+        const cleanup = pending?.status === 'scheduled'
+          ? await worktrees.cleanupOf(sessionId, pending.revision) : pending
+        if (cleanup?.status === 'failed') throw new Error('worktree cleanup failed')
       },
     }
     await purgeSessionFiles(deps, sessionId)
@@ -274,46 +258,8 @@ function mountBridge(
     onCapsChange: () => { syncDevToolsTools() },
   })
 
-  const route: WebUpgradeRoute = {
-    path: BRIDGE_PATH,
-    handler: (req, socket, head) => { server.handleUpgrade(req, socket, head) },
-  }
-  ctx.effect(() => ctx.webServer.registerUpgrade(route), 'bridge-browser: /ext/bridge upgrade route')
   // 异步 disposer：HMR/卸载时先等桥完全关闭（socket/泵/acceptor 静默）再继续。
   ctx.effect(() => () => server.close(), 'bridge-browser: bridge server')
-
-  // Zero-config discovery endpoint: the extension fetches this to learn the
-  // bridge WebSocket URL without any manual configuration. The URL carries no
-  // secret (loopback connections skip the token); non-loopback deployments
-  // keep requiring the token on the WS itself. `pid`/`startedAt` let the
-  // extension tell several local instances apart without any extra endpoint.
-  const hostPort = (): number | undefined => {
-    const port = ctx.webServer.port
-    return typeof port === 'number' ? port : undefined
-  }
-  const configRoute: WebRoute = {
-    kind: 'exact',
-    path: BRIDGE_CONFIG_PATH,
-    handler: (_req, res) => {
-      const port = hostPort()
-      if (port === undefined) {
-        res.writeHead(503)
-        res.end()
-        return
-      }
-      const body = JSON.stringify(bridgeConfigPayload(port, INSTANCE_INFO))
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      res.end(body)
-    },
-  }
-  ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
-
-  // DSH Desktop starts the host with `--port 0`, so the Web port is different
-  // on every launch. A beacon on the first free BEACON_PORTS port advertises
-  // the real URL, which keeps discovery to a bounded probe list. Remote
-  // deployments bind a concrete interface address and are skipped: their
-  // clients cannot use a 127.0.0.1 answer anyway.
-  mountDiscoveryBeacon(ctx, resolved, hostPort)
 
   ctx.effect(() => {
     const disposers = registerBrowserTools(ctx, server, {
@@ -381,6 +327,35 @@ function mountBridge(
     }), 'bridge-browser: system prompt section')
   }
 
+  // 完成工具和连接回调初始化后，再接受连接。
+  const route: WebUpgradeRoute = {
+    path: BRIDGE_PATH,
+    handler: (req, socket, head) => { server.handleUpgrade(req, socket, head) },
+  }
+  ctx.effect(() => ctx.webServer.registerUpgrade(route), 'bridge-browser: /ext/bridge upgrade route')
+  ctx.effect(() => ctx.webServer.registerUpgrade({
+    path: BRIDGE_IDLE_PATH,
+    handler: (req, socket, head) => { server.handleUpgrade(req, socket, head, true) },
+  }), 'bridge-browser: /ext/bridge/idle upgrade route')
+  const beacon = await mountDiscoveryBeacon(ctx, resolved, server)
+  const configRoute: WebRoute = {
+    kind: 'exact',
+    path: BRIDGE_CONFIG_PATH,
+    auth: 'anonymous',
+    handler: (_req, res) => {
+      const port = beacon?.port ?? ctx.webServer.port
+      if (typeof port !== 'number' || port < 1) {
+        res.writeHead(503)
+        res.end()
+        return
+      }
+      const body = JSON.stringify(bridgeConfigPayload(port, INSTANCE_INFO))
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.end(body)
+    },
+  }
+  ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+
   ctx.logger.info(
     tokenRes.generated
       ? `browser bridge: new token generated and persisted at ${tokenRes.file} (chmod 0600); connect the extension and paste it in its settings`
@@ -390,21 +365,19 @@ function mountBridge(
 }
 
 /**
- * Advertise the bridge on a fixed loopback port so the extension can find a
- * randomly assigned Web port (DSH Desktop passes `--port 0`).
+ * Serve discovery and extension upgrades on a dedicated loopback port.
  *
  * The effect owns the beacon's lifetime: HMR and unload close it, so a reloaded
- * plugin never leaks a listening socket. Binding failures are diagnostics only —
- * the bridge itself is unaffected, and the extension still has the scan path.
+ * plugin never leaks a listening socket. Binding failures reject activation.
  * @param ctx - Cordis context owning the effect.
  * @param resolved - validated plugin configuration.
- * @param hostPort - getter for the port the host webserver actually bound.
+ * @param server - authenticated bridge transport.
  */
-function mountDiscoveryBeacon(
+async function mountDiscoveryBeacon(
   ctx: Context,
   resolved: ResolvedConfig,
-  hostPort: () => number | undefined,
-): void {
+  server: BridgeServer,
+): Promise<DiscoveryBeacon | undefined> {
   if (!resolved.beacon) {
     ctx.logger.info('browser bridge: discovery beacon disabled by configuration')
     return
@@ -413,34 +386,18 @@ function mountDiscoveryBeacon(
     ctx.logger.info(`browser bridge: discovery beacon skipped; the host binds ${ctx.webServer.host}, which is not loopback`)
     return
   }
-  ctx.effect(() => {
-    let beacon: DiscoveryBeacon | undefined
-    let disposed = false
-    const warn = (message: string): void => { ctx.logger.warn(message) }
-    void startDiscoveryBeacon({
-      hostPort,
+  let beacon: DiscoveryBeacon | undefined
+  await ctx.effect(async () => {
+    beacon = await startDiscoveryBeacon({
+      onUpgrade: (req, socket, head, ifIdle) => { server.handleUpgrade(req, socket, head, ifIdle) },
       ports: resolved.beaconPorts,
       info: INSTANCE_INFO,
-      warn,
-    }).then((started) => {
-      if (started === undefined) return
-      // A disposal that raced the asynchronous bind still has to release the port.
-      if (disposed) {
-        void started.close()
-        return
-      }
-      beacon = started
-      ctx.logger.info(`browser bridge: discovery beacon on http://127.0.0.1:${String(started.port)}${BRIDGE_CONFIG_PATH}`)
-    }, (error: unknown) => {
-      warn(`browser bridge: discovery beacon failed: ${error instanceof Error ? error.message : String(error)}`)
     })
-    return () => {
-      disposed = true
-      const bound = beacon
-      beacon = undefined
-      return bound?.close()
-    }
+    const bound = beacon
+    ctx.logger.info(`browser bridge: discovery beacon on http://127.0.0.1:${String(bound.port)}${BRIDGE_CONFIG_PATH}`)
+    return () => bound.close()
   }, 'bridge-browser: discovery beacon')
+  return beacon
 }
 
 type GatewayCandidate = Pick<TypertGatewayLike, 'invoke'> & {

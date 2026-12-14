@@ -17,6 +17,8 @@ export const BRIDGE_PATH = '/ext/bridge'
 
 /** Zero-config discovery endpoint: returns `{ wsUrl }` for the extension. */
 export const BRIDGE_CONFIG_PATH = '/ext/bridge-config'
+/** 后台连接使用独立入口，旧版服务不会接受并抢占连接。 */
+export const BRIDGE_IDLE_PATH = '/ext/bridge/idle'
 
 /**
  * Fixed loopback ports the plugin's discovery beacon tries, in order.
@@ -46,10 +48,7 @@ export const BRIDGE_SESSION_PURGE_METHOD = 'bridge.session.purge'
 export const HELLO_TIMEOUT_MS = 5_000
 
 /** Server-side ping cadence; the client answers `pong` to prove liveness. */
-export const PING_INTERVAL_MS = 30_000
-
-/** Default bytes of the generated bearer token (256-bit). */
-export const DEFAULT_TOKEN_BYTES = 32
+export const PING_INTERVAL_MS = 20_000
 
 /** Default rendered-snapshot character budget. */
 export const DEFAULT_SNAPSHOT_MAX_CHARS = 32_000
@@ -175,16 +174,6 @@ export function isServerFrame(frame: BridgeFrame): frame is ServerFrame {
     || frame.t === 'tool.cancel'
     || frame.t === 'ping'
     || frame.t === 'error'
-}
-
-/**
- * Type guard: is this frame one the CLIENT may send? Server-only shapes
- * narrow out, so client-side consumers never dispatch on server vocabulary.
- * @param frame - parsed frame.
- * @returns true for client-sendable frames.
- */
-export function isClientFrame(frame: BridgeFrame): frame is ClientFrame {
-  return frame.t === 'hello' || frame.t === 'rpc' || frame.t === 'respond' || frame.t === 'tool.result' || frame.t === 'pong'
 }
 
 /**
@@ -332,6 +321,8 @@ function isRespondError(value: unknown): value is Extract<RespondResult, { ok: f
 export interface BridgeConfigPayload {
   /** Bridge WebSocket URL the extension should open. */
   wsUrl: string
+  /** 支持原子的空闲连接申请。 */
+  idleClaim?: true
   /** Set when a fixed-port discovery beacon (not the host route) answered. */
   beacon?: true
   /** Host process id, for telling several local instances apart. */
@@ -347,19 +338,20 @@ export interface BridgeInstanceInfo {
 }
 
 /**
- * Build a discovery answer naming the host's real bridge URL.
- * @param hostPort - port the host webserver actually bound.
+ * Build a discovery answer naming the instance's bridge URL.
+ * @param bridgePort - port serving the bridge WebSocket.
  * @param info - optional instance metadata.
  * @param beacon - mark the answer as coming from a beacon.
  * @returns the payload to serialize.
  */
 export function bridgeConfigPayload(
-  hostPort: number,
+  bridgePort: number,
   info: BridgeInstanceInfo = {},
   beacon = false,
 ): BridgeConfigPayload {
   return {
-    wsUrl: `ws://127.0.0.1:${String(hostPort)}${BRIDGE_PATH}`,
+    wsUrl: `ws://127.0.0.1:${String(bridgePort)}${BRIDGE_PATH}`,
+    idleClaim: true,
     ...(beacon ? { beacon: true as const } : {}),
     ...(info.pid === undefined ? {} : { pid: info.pid }),
     ...(info.startedAt === undefined ? {} : { startedAt: info.startedAt }),
@@ -400,6 +392,7 @@ export function parseBridgeConfigPayload(value: unknown): BridgeConfigPayload | 
   if (typeof body.wsUrl !== 'string' || !isLoopbackBridgeUrl(body.wsUrl)) return undefined
   return {
     wsUrl: body.wsUrl,
+    ...(body.idleClaim === true ? { idleClaim: true as const } : {}),
     ...(body.beacon === true ? { beacon: true as const } : {}),
     ...(typeof body.pid === 'number' && Number.isInteger(body.pid) && body.pid > 0 ? { pid: body.pid } : {}),
     ...(typeof body.startedAt === 'string' && body.startedAt !== '' ? { startedAt: body.startedAt } : {}),

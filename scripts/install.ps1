@@ -387,6 +387,12 @@ $DshCli = Join-Path $Root 'node_modules\@deepseek-ai\dsh\lib\bin.js'
 
 Assert-Command 'pnpm' "未找到 pnpm；请先启用 Corepack 或安装 pnpm。" "pnpm was not found; enable Corepack or install pnpm first."
 Assert-Command 'node' "未找到 Node.js；请先安装受支持的 Node.js 版本。" "Node.js was not found; install a supported Node.js version first."
+$NodeVersion = & node -p 'process.versions.node'
+if ($LASTEXITCODE -ne 0) { Stop-Install "无法读取 Node.js 版本。" "Failed to read the Node.js version." }
+$ParsedNodeVersion = [version]$NodeVersion
+if (-not (($ParsedNodeVersion.Major -eq 24 -and $ParsedNodeVersion -ge [version]'24.22.3') -or $ParsedNodeVersion -ge [version]'26.13.1')) {
+  Stop-Install "需要 Node.js ^24.22.3 或 >=26.13.1。" "Node.js ^24.22.3 or >=26.13.1 is required."
+}
 
 Write-Step 1 "构建浏览器桥" "Build the browser bridge"
 Invoke-Quiet -WorkingDirectory $Root -Command 'pnpm' -Arguments @('install', '--frozen-lockfile') `
@@ -455,14 +461,9 @@ New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 Sync-Directory -Source (Join-Path $Ext 'dist') -Destination $DistDir
 
 $InstallMode = if (Test-Path -LiteralPath (Join-Path $Root '.managed-by-install-sh') -PathType Leaf) { 'managed' } else { 'checkout' }
-$InstallInfo = [ordered]@{ schemaVersion = 1; mode = $InstallMode }
-if ($InstallMode -eq 'checkout') { $InstallInfo['sourceRoot'] = $Root }
-# ConvertTo-Json escapes the backslashes in a Windows path; hand-built JSON would not.
-$InstallInfoJson = ($InstallInfo | ConvertTo-Json -Depth 3) + "`n"
-[System.IO.File]::WriteAllText(
-  (Join-Path $DistDir 'install-info.json'),
-  $InstallInfoJson,
-  (New-Object System.Text.UTF8Encoding $false))
+& node (Join-Path $Root 'scripts\write-install-info.mjs') `
+  (Join-Path $DistDir 'install-info.json') $InstallMode $Root $DshHomeDir
+if ($LASTEXITCODE -ne 0) { Stop-Install '写入安装信息失败。' 'Writing install metadata failed.' }
 
 $ClipboardReady = Set-ClipboardText $DistDir
 $ChromeOpened = Start-ExtensionsPage (Get-BrowserPath)
@@ -513,6 +514,6 @@ Write-Pair "• 扩展会自动发现本机 dsh，无需填写地址或 token" "
 $QuotedRoot = "'" + $Root.Replace("'", "''") + "'"
 Write-Host ("• 启动固定版本：cd {0}; pnpm start" -f $QuotedRoot)
 Write-Host ("   Start the pinned version: cd {0}; pnpm start" -f $QuotedRoot)
-Write-Pair "• 或直接启动固定版本：npx @deepseek-ai/dsh@0.2.1-rc.5 web" "Or start the pinned version directly: npx @deepseek-ai/dsh@0.2.1-rc.5 web"
+Write-Pair "• 或直接启动固定版本：npx @deepseek-ai/dsh@0.3.0-rc.1 web" "Or start the pinned version directly: npx @deepseek-ai/dsh@0.3.0-rc.1 web"
 Write-Host ''
 Write-Pair "如果用得顺手，欢迎在 GitHub 点个 Star 支持我们：https://github.com/Lum1104/dsh-browser" "If dsh-browser is useful to you, we'd appreciate a Star on GitHub: https://github.com/Lum1104/dsh-browser"

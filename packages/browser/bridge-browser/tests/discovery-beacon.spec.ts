@@ -1,6 +1,9 @@
 import { createServer, request, type Server } from 'node:http'
+import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { once } from 'node:events'
+import { afterEach, describe, expect, it } from 'vitest'
+import WebSocket, { WebSocketServer } from 'ws'
 import {
   isBeaconHost,
   isLoopbackBindAddress,
@@ -11,6 +14,24 @@ import {
 
 const servers: Server[] = []
 const beacons: DiscoveryBeacon[] = []
+const acceptors: WebSocketServer[] = []
+// Linux 的低端口权限限制提供真实 EACCES；其他环境继续运行端口占用检查。
+const restrictsLowPorts = process.platform === 'linux' && process.getuid?.() !== 0
+  && Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) > 1
+
+async function startBeacon(ports: number[], info?: { pid: number; startedAt: string }): Promise<DiscoveryBeacon> {
+  const acceptor = new WebSocketServer({ noServer: true })
+  acceptors.push(acceptor)
+  const beacon = await startDiscoveryBeacon({
+    ports,
+    info,
+    onUpgrade: (req, socket, head, ifIdle) => {
+      acceptor.handleUpgrade(req, socket, head, ws => { ws.send(JSON.stringify({ ifIdle })) })
+    },
+  })
+  beacons.push(beacon)
+  return beacon
+}
 
 /** Bind a throwaway server on an ephemeral loopback port, run `answer`, and report the port. */
 async function occupy(answer?: (port: number) => (req: unknown, res: import('node:http').ServerResponse) => void): Promise<number> {
@@ -63,6 +84,7 @@ function send(
 
 afterEach(async () => {
   for (const beacon of beacons.splice(0)) await beacon.close()
+  for (const acceptor of acceptors.splice(0)) await new Promise<void>(resolve => { acceptor.close(() => { resolve() }) })
   for (const server of servers.splice(0)) await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
 })
 
@@ -108,21 +130,18 @@ describe('isLoopbackBindAddress', () => {
 })
 
 describe('startDiscoveryBeacon', () => {
-  it('answers the config path with the real bridge URL on the first free port', async () => {
+  it('advertises its own bridge URL on the first free port', async () => {
     const port = await freePort()
-    const beacon = await startDiscoveryBeacon({
-      hostPort: 51801,
-      ports: [port, await freePort(new Set([port]))],
-      info: { pid: 4242, startedAt: '2026-10-18T00:00:00.000Z' },
+    const beacon = await startBeacon([port, await freePort(new Set([port]))], {
+      pid: 4242, startedAt: '2026-10-18T00:00:00.000Z',
     })
-    expect(beacon?.port).toBe(port)
-    if (beacon === undefined) throw new Error('beacon did not bind')
-    beacons.push(beacon)
+    expect(beacon.port).toBe(port)
 
     const response = await send(port, '/ext/bridge-config')
     expect(response.status).toBe(200)
     expect(JSON.parse(response.body)).toEqual({
-      wsUrl: 'ws://127.0.0.1:51801/ext/bridge',
+      wsUrl: `ws://127.0.0.1:${port}/ext/bridge`,
+      idleClaim: true,
       beacon: true,
       pid: 4242,
       startedAt: '2026-10-18T00:00:00.000Z',
@@ -132,20 +151,30 @@ describe('startDiscoveryBeacon', () => {
   it('moves to the next candidate when the first port is taken', async () => {
     const taken = await occupy()
     const free = await freePort(new Set([taken]))
-    const beacon = await startDiscoveryBeacon({ hostPort: 3080, ports: [taken, free] })
-    if (beacon === undefined) throw new Error('beacon did not bind')
-    beacons.push(beacon)
+    const beacon = await startBeacon([taken, free])
 
     expect(beacon.port).toBe(free)
     const response = await send(free, '/ext/bridge-config')
-    expect(JSON.parse(response.body).wsUrl).toBe('ws://127.0.0.1:3080/ext/bridge')
+    expect(JSON.parse(response.body).wsUrl).toBe(`ws://127.0.0.1:${free}/ext/bridge`)
+  })
+
+  it.runIf(restrictsLowPorts)('moves to the next candidate after a real permission-denied bind', async () => {
+    const restricted = createServer()
+    servers.push(restricted)
+    const listening = once(restricted, 'listening')
+    restricted.listen(1, '127.0.0.1')
+    await expect(listening).rejects.toMatchObject({ code: 'EACCES' })
+
+    const free = await freePort()
+    const beacon = await startBeacon([1, free])
+    expect(beacon.port).toBe(free)
+    expect((await send(free, '/ext/bridge-config')).status).toBe(200)
+    await expect(startBeacon([1])).rejects.toThrow('no discovery port available')
   })
 
   it('serves only the config path over GET and HEAD', async () => {
     const port = await freePort()
-    const beacon = await startDiscoveryBeacon({ hostPort: 3080, ports: [port] })
-    if (beacon === undefined) throw new Error('beacon did not bind')
-    beacons.push(beacon)
+    await startBeacon([port])
 
     expect((await send(port, '/ext/bridge')).status).toBe(404)
     expect((await send(port, '/ext/bridge-config', { method: 'POST' })).status).toBe(405)
@@ -154,38 +183,46 @@ describe('startDiscoveryBeacon', () => {
 
   it('rejects a rebound Host header', async () => {
     const port = await freePort()
-    const beacon = await startDiscoveryBeacon({ hostPort: 3080, ports: [port] })
-    if (beacon === undefined) throw new Error('beacon did not bind')
-    beacons.push(beacon)
+    await startBeacon([port])
 
     expect((await send(port, '/ext/bridge-config', { host: 'attacker.example' })).status).toBe(403)
   })
 
-  it('reports 503 until the host reports its port', async () => {
+  it.each(['/ext/bridge', '/ext/bridge/idle'])('accepts an extension upgrade on %s and closes it on disposal', async (pathname) => {
     const port = await freePort()
-    const beacon = await startDiscoveryBeacon({ hostPort: () => undefined, ports: [port] })
-    if (beacon === undefined) throw new Error('beacon did not bind')
-    beacons.push(beacon)
-
-    expect((await send(port, '/ext/bridge-config')).status).toBe(503)
+    const beacon = await startBeacon([port])
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${pathname}`, { origin: 'chrome-extension://beacon-test' })
+    const [frame] = await once(ws, 'message')
+    expect(JSON.parse(String(frame))).toEqual({ ifIdle: pathname.endsWith('/idle') })
+    const closed = once(ws, 'close')
+    await beacon.close()
+    await closed
   })
 
-  it('gives up quietly (with one warning) when every candidate is taken', async () => {
+  it.each([
+    { pathname: '/ext/bridge', host: 'attacker.example', status: 403 },
+    { pathname: '/ext/bridge/idle', host: 'attacker.example', status: 403 },
+    { pathname: '/api', host: 'localhost', status: 404 },
+  ])('rejects an upgrade with $host and $pathname', async ({ pathname, host, status }) => {
+    const port = await freePort()
+    await startBeacon([port])
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${pathname}`, { headers: { host } })
+    const [, response] = await once(ws, 'unexpected-response')
+    expect(response.statusCode).toBe(status)
+    response.resume()
+    ws.on('error', () => {})
+    ws.terminate()
+  })
+
+  it('fails activation when every candidate is taken', async () => {
     const first = await occupy()
     const second = await occupy()
-    const warn = vi.fn()
-
-    const beacon = await startDiscoveryBeacon({ hostPort: 3080, ports: [first, second], warn })
-
-    expect(beacon).toBeUndefined()
-    expect(warn).toHaveBeenCalledOnce()
-    expect(warn.mock.calls[0]?.[0]).toMatch(/every discovery beacon port is busy/)
+    await expect(startBeacon([first, second])).rejects.toThrow('no discovery port available')
   })
 
   it('releases the port on close', async () => {
     const port = await freePort()
-    const beacon = await startDiscoveryBeacon({ hostPort: 3080, ports: [port] })
-    if (beacon === undefined) throw new Error('beacon did not bind')
+    const beacon = await startBeacon([port])
 
     await beacon.close()
 

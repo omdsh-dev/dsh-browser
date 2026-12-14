@@ -12,22 +12,28 @@
 import type { BridgeCaps, ClientFrame, ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import {
   DEFAULT_SNAPSHOT_MAX_CHARS,
+  BRIDGE_IDLE_PATH,
   isServerFrame,
   parseBridgeFrame,
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 
 /** Coarse connection state for the UI. */
 export type BridgeState = 'connecting' | 'connected' | 'reconnecting' | 'stopped'
+export type BridgeClaim = 'replace' | 'if-idle'
+export type BridgeStopReason = 'replaced' | 'occupied' | 'upgrade-required' | 'authentication-failed'
 
 /** Frame/state sinks owned by the background assembly. */
 export interface BridgeSinks {
   onStateChange(state: BridgeState): void
   onFrame(frame: ServerFrame): void
   onHelloOk(caps: BridgeCaps): void
+  onAddressResolved?(url: string): void
+  onStopped?(reason: BridgeStopReason): void
 }
 
 /** Resolve whether opening a WebSocket is expected to succeed. */
-type BridgeProbe = (url: string) => Promise<boolean>
+export type BridgeProbeResult = boolean | 'upgrade-required' | { url: string }
+type BridgeProbe = (url: string, claim: BridgeClaim) => Promise<BridgeProbeResult>
 
 const BACKOFF_BASE_MS = 500
 const BACKOFF_MAX_MS = 10_000
@@ -44,6 +50,8 @@ export class BridgeClient {
   private generation = 0
   private url = ''
   private token = ''
+  private claim: BridgeClaim = 'replace'
+  private reconnectClaim: BridgeClaim = 'replace'
   private ackTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -69,10 +77,12 @@ export class BridgeClient {
    * @param url - bridge WebSocket URL (e.g. ws://127.0.0.1:3080/ext/bridge).
    * @param token - bearer token from settings.
    */
-  start(url: string, token: string): void {
+  start(url: string, token: string, claim: BridgeClaim = 'replace', reconnectClaim: BridgeClaim = claim): void {
     this.stop()
     this.url = url
     this.token = token
+    this.claim = claim
+    this.reconnectClaim = reconnectClaim
     this.running = true
     this.attempt = 0
     this.generation += 1
@@ -98,6 +108,12 @@ export class BridgeClient {
     this.stop()
   }
 
+  /** 更新后续连接的申请方式，保留当前连接和进行中的工具调用。 */
+  setReconnectClaim(claim: BridgeClaim): void {
+    this.claim = claim
+    this.reconnectClaim = claim
+  }
+
   /** Whether a frame can be sent right now. */
   get connected(): boolean {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN
@@ -118,25 +134,43 @@ export class BridgeClient {
   private async loop(generation: number): Promise<void> {
     while (this.running && generation === this.generation) {
       if (!this.retryAllowed()) return
-      const reachable = await this.probe(this.url).catch(() => false)
+      const reachable = await this.probe(this.url, this.claim)
       if (!this.running || generation !== this.generation) return
       if (!this.retryAllowed()) return
+      if (reachable === 'upgrade-required') {
+        this.running = false
+        this.sinks.onStopped?.('upgrade-required')
+        this.emitState('stopped')
+        return
+      }
       if (!reachable) {
         this.emitState('reconnecting')
         await this.waitBeforeRetry()
         continue
       }
 
-      const socket = new WebSocket(this.url)
+      if (typeof reachable === 'object') {
+        this.url = reachable.url
+        this.sinks.onAddressResolved?.(this.url)
+      }
+
+      const target = new URL(this.url)
+      if (this.claim === 'if-idle') target.pathname = BRIDGE_IDLE_PATH
+      const socket = new WebSocket(target.href)
+      // 主动接管只用于此次尝试，后续后台恢复仍须等待空闲。
+      this.claim = this.reconnectClaim
       this.ws = socket
-      // A replacement is an ownership handoff, not a transient transport
-      // failure. Yield permanently so two open profiles cannot reconnect in a
-      // tight loop and repeatedly evict one another.
+      // 替换和占用结束本轮连接；后台策略决定何时再次申请空闲服务。
       socket.addEventListener('close', (event) => {
-        if (event.code !== 4000 || this.ws !== socket || !this.running) return
+        if (this.ws !== socket || !this.running) return
+        const reason = event.code === 4000 ? 'replaced'
+          : event.code === 4003 ? 'occupied'
+          : event.code === 4002 ? 'authentication-failed' : undefined
+        if (reason === undefined) return
         this.running = false
         this.clearAckTimer()
         this.ws = null
+        this.sinks.onStopped?.(reason)
         this.emitState('stopped')
       }, { once: true })
       this.emitState('connecting')
@@ -170,6 +204,7 @@ export class BridgeClient {
       let authed = false
       const accepted = await new Promise<boolean>((resolve) => {
         const onMessage = (event: MessageEvent): void => {
+          if (this.ws !== socket || !this.running || generation !== this.generation) return
           const frame = parseBridgeFrame(String(event.data))
           if (frame === undefined) return
           if (!authed) {
@@ -191,12 +226,16 @@ export class BridgeClient {
         }
         socket.addEventListener('message', onMessage)
         socket.addEventListener('close', () => {
-          this.clearAckTimer()
+          if (this.ws === socket) this.clearAckTimer()
           resolve(false)
         }, { once: true })
         this.ackTimer = setTimeout(() => resolve(false), HELLO_ACK_TIMEOUT_MS)
       })
-      if (!accepted || !this.running || generation !== this.generation) {
+      if (!this.running || generation !== this.generation) {
+        socket.close()
+        return
+      }
+      if (!accepted) {
         await this.fail(socket)
         continue
       }

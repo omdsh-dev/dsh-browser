@@ -11,7 +11,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BRIDGE_SESSION_PURGE_METHOD, DEFAULT_SNAPSHOT_MAX_CHARS } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { BridgeCaps } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import type { BridgeState } from '../background/bridge.ts'
+import type { BridgeState, BridgeStopReason } from '../background/bridge.ts'
 import type { AffinityTab, TabAffinityDecision, TabAffinityState } from '../background/tab-affinity.ts'
 import { connectPanel, PanelRpcError, type BridgeInstance, type DevToolsStatus, type DiscoveryStatus, type PanelApi, type PanelSettings } from './api.ts'
 import { renderMarkdown } from './markdown.ts'
@@ -35,9 +35,9 @@ import {
   stepUiScale,
   uiScaleAtLimit,
 } from './ui-scale.ts'
-import { canReturnToControlledTab } from './tab-handoff.ts'
 import { QuestionCard } from './QuestionCard.tsx'
 import { UpdateCard } from './UpdateCard.tsx'
+import { UninstallCard } from './UninstallCard.tsx'
 import { MessageImages } from './MessageImages.tsx'
 import type { QuestionAnswer } from './questions.ts'
 import {
@@ -65,6 +65,7 @@ import {
 } from './attachments.ts'
 import { imageErrorMessage } from './image-errors.ts'
 import { AssistantStreamView } from './assistant-stream.ts'
+import { SessionObservations, type ProjectionChange, type SessionState } from './session-observations.ts'
 import {
   canAcceptImageSelection,
   emptyComposerDraft,
@@ -150,6 +151,8 @@ function isUnavailableMethod(cause: unknown): boolean {
 function isProvisionalFailure(cause: unknown): boolean {
   return errorCodeOf(cause) === 'provisional-session'
 }
+
+const PROJECT_URL = 'https://github.com/Lum1104/dsh-browser'
 
 /** One editable API-relay profile in the settings view. */
 interface RelayProfileDraft {
@@ -329,6 +332,27 @@ function SettingsIcon(): React.JSX.Element {
   )
 }
 
+const WHALE_DANCES = ['spin', 'hop', 'sway', 'wiggle'] as const
+
+/** Empty-state mascot: hovering or clicking it (or the padding around it) plays a random dance. */
+function DancingWhale(): React.JSX.Element {
+  const [dance, setDance] = useState<string | null>(null)
+  const lastDance = useRef<string | null>(null)
+  const start = (): void => {
+    if (dance !== null) return
+    const choices = WHALE_DANCES.filter((name) => name !== lastDance.current)
+    const next = choices[Math.floor(Math.random() * choices.length)]
+    lastDance.current = next
+    setDance(next)
+  }
+  return (
+    <span className="empty-logo" onMouseEnter={start} onClick={start}>
+      <img src={whaleUrl} alt="" className={dance === null ? undefined : `dance-${dance}`}
+        onAnimationEnd={() => setDance(null)} />
+    </span>
+  )
+}
+
 function PlusIcon(): React.JSX.Element {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -389,15 +413,6 @@ function BackIcon(): React.JSX.Element {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true">
       <path d="m12.5 4.5-5.5 5.5 5.5 5.5" />
-    </svg>
-  )
-}
-
-function TextSizeIcon(): React.JSX.Element {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M2.5 14.5 6.25 5h1.5l3.75 9.5M4.1 11.4h5.8" />
-      <path d="M12.4 14.5 15 7.6h1.1l2.6 6.9M13.5 12.4h4.1" />
     </svg>
   )
 }
@@ -469,14 +484,10 @@ function TabAffinityBanner({
   state,
   copy,
   onDecision,
-  onReturn,
-  returnPending,
 }: {
   state: TabAffinityState | null
   copy: PanelCopy
   onDecision: (decision: TabAffinityDecision) => void
-  onReturn: () => void
-  returnPending: boolean
 }): React.JSX.Element | null {
   if (state === null || state.status === 'unbound' || state.status === 'following') return null
   const controlled = tabLabel(state.controlled, copy.tabHandoff.closedTab)
@@ -513,33 +524,12 @@ function TabAffinityBanner({
           <span title={active}>{active}</span>
         </span>
       </div>
-      <p>{body}</p>
+      {!handoff && <p>{body}</p>}
       <div className="tab-affinity-actions">
-        {canReturnToControlledTab(state) && (
-          <button
-            type="button"
-            className="return"
-            onClick={onReturn}
-            disabled={returnPending}
-            aria-busy={returnPending}
-          >
-            {copy.tabHandoff.returnToAssistant}
-          </button>
-        )}
         {handoff && <button className="keep" onClick={() => onDecision('keep')}>{copy.tabHandoff.keep}</button>}
         {state.active !== null && (
           <button className="follow" onClick={() => onDecision('follow')}>
             {lost ? copy.tabHandoff.useCurrent : handoff ? copy.tabHandoff.follow : copy.tabHandoff.followCurrent}
-          </button>
-        )}
-        {handoff && (
-          <button className="keep-always" onClick={() => onDecision('keep-always')}>
-            {copy.tabHandoff.keepAlways}
-          </button>
-        )}
-        {!handoff && !lost && state.pinned && (
-          <button className="keep-always" onClick={() => onDecision('ask-again')}>
-            {copy.tabHandoff.askAgain}
           </button>
         )}
       </div>
@@ -763,15 +753,14 @@ export function App(): React.JSX.Element {
   const [addingImages, setAddingImages] = useState(false)
   const [busy, setBusy] = useState(false)
   const [working, setWorking] = useState(false)
+  const [continuable, setContinuable] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [uiScale, setUiScale] = useState(DEFAULT_UI_SCALE)
   const uiScaleRef = useRef(DEFAULT_UI_SCALE)
   const uiScaleChosenRef = useRef(false)
-  const [showTextSize, setShowTextSize] = useState(false)
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
   const [tabAffinity, setTabAffinity] = useState<TabAffinityState | null>(null)
-  const [tabAffinityReturnPending, setTabAffinityReturnPending] = useState(false)
   const [trustedOriginInput, setTrustedOriginInput] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [showSessionPicker, setShowSessionPicker] = useState(false)
@@ -814,11 +803,9 @@ export function App(): React.JSX.Element {
   const addingImagesRef = useRef(false)
   const sendingRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const imageProjectionRef = useRef<{
-    sessionId: string | null
-    seq: number
-    limits: ImageAttachmentLimits | null
-  }>({ sessionId: null, seq: Number.NEGATIVE_INFINITY, limits: null })
+  const observationsRef = useRef(new SessionObservations())
+  const modelRequestRef = useRef(0)
+  const permissionRequestRef = useRef(0)
   const sessionChangingRef = useRef(false)
   const sessionTransitionRef = useRef(0)
   const sessionInitializationRef = useRef(false)
@@ -955,12 +942,14 @@ export function App(): React.JSX.Element {
       setSettings({
         bridgeUrl: raw?.bridgeUrl ?? '',
         token: raw?.token ?? '',
+        persistentConnection: raw?.persistentConnection === true,
         sharePageContent: raw?.sharePageContent ?? 'auto',
         unrestrictedBrowserAccess: raw?.unrestrictedBrowserAccess ?? false,
         allowDevTools: raw?.allowDevTools ?? false,
         trustedActionOrigins: raw?.trustedActionOrigins ?? [],
         approvalNotifications: raw?.approvalNotifications ?? true,
         autoResumeSession: raw?.autoResumeSession ?? true,
+        askOnTabSwitch: raw?.askOnTabSwitch ?? true,
       })
     })
   }, [])
@@ -968,6 +957,7 @@ export function App(): React.JSX.Element {
   // Developer-tools state lives in the background: it owns the debugger
   // attachment and reports every change here.
   const [devToolsStatus, setDevToolsStatus] = useState<DevToolsStatus | null>(null)
+  const [connectionIssue, setConnectionIssue] = useState<BridgeStopReason | null>(null)
   useEffect(() => api.onDevToolsStatus(setDevToolsStatus), [api])
 
   // Discovery state reported by the background. 'not-found' is terminal for the
@@ -1014,7 +1004,8 @@ export function App(): React.JSX.Element {
   const [sessionEpoch, setSessionEpoch] = useState(0)
   const lastStateRef = useRef<BridgeState | null>(null)
   useEffect(() => {
-    const offStatus = api.onStatus((next, nextCaps, nextDiscovery, nextAddress) => {
+    const offStatus = api.onStatus((next, nextCaps, nextDiscovery, nextAddress, issue) => {
+      setConnectionIssue(issue ?? null)
       setState(next)
       setCaps(nextCaps)
       setDiscovery(nextDiscovery)
@@ -1028,6 +1019,7 @@ export function App(): React.JSX.Element {
         sessionRef.current = null
         setResumeHint({ ready: false, sessionId: null })
         sessionRuntimeRef.current.clear()
+        observationsRef.current.clear()
         assistantStreamsRef.current.clear()
         followSnapshotsRef.current.clear()
         pendingHistoriesRef.current.clear()
@@ -1037,7 +1029,7 @@ export function App(): React.JSX.Element {
         setRows([])
         setDraft((current) => ({ ...current, images: [] }))
         setImageLimits(null)
-        imageProjectionRef.current = { sessionId: null, seq: Number.NEGATIVE_INFINITY, limits: null }
+        setContinuable(false)
         setSessionModels(null)
         setModelSelecting(false)
         setShowModelPicker(false)
@@ -1060,8 +1052,8 @@ export function App(): React.JSX.Element {
         setSessionEpoch((epoch) => epoch + 1)
       }
       if (previous !== null && next !== previous && next === 'connected' && sessionRef.current !== null) {
-        // A reconnect can outlive a directory read; reload instead of trusting
-        // whatever the previous bridge generation answered.
+        // 重连后重新建立当前会话的订阅和历史基线。
+        void refreshHistory(sessionRef.current)
         void refreshComposerDirectories(sessionRef.current)
       }
     })
@@ -1178,50 +1170,35 @@ export function App(): React.JSX.Element {
     return () => { document.removeEventListener('pointerdown', onPointerDown, true) }
   }, [showSlashMenu])
 
-  // A missed `turn/end` (dropped frame, panel opened mid-turn, sleep) must not
-  // disable the composer forever: re-read the Host's running flag on return.
-  useEffect(() => {
-    const onVisibilityChange = (): void => {
-      if (document.visibilityState !== 'visible') return
-      const sessionId = sessionRef.current
-      if (sessionId === null) return
-      void loadSessionCatalog().then(({ items }) => {
-        if (sessionRef.current !== sessionId) return
-        const entry = items.find((item) => item.sessionId === sessionId)
-        if (entry !== undefined) setWorking(entry.running)
-      }).catch(() => {})
+  function applyObservedSession(sessionId: string): void {
+    if (sessionRef.current !== sessionId) return
+    const observations = observationsRef.current
+    const observed = observations.state(sessionId)
+    if (observed !== undefined) {
+      setWorking(observed.running)
+      if (!observed.running) {
+        stoppingRef.current = false
+        setStopping(false)
+      }
     }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => { document.removeEventListener('visibilitychange', onVisibilityChange) }
-  }, [])
-
-  function applyImageProjection(sessionId: string, seq: number, value: unknown): void {
-    if (sessionRef.current !== sessionId || !Number.isSafeInteger(seq)) return
-    const previous = imageProjectionRef.current
-    if (previous.sessionId === sessionId && seq <= previous.seq) return
-    const limits = parseImageAttachmentLimits(value)
-    imageProjectionRef.current = { sessionId, seq, limits }
-    setImageLimits(limits)
-  }
-
-  function applyHistoryImageProjection(sessionId: string, projections: HistoryPage['projections']): void {
-    if (projections === undefined) {
-      applyImageProjection(sessionId, -1, undefined)
-      return
-    }
-    const values = projections.values
-    applyImageProjection(
-      sessionId,
-      projections.asOfSeq,
-      typeof values === 'object' && values !== null ? values.imageLimits : undefined,
-    )
+    setImageLimits(parseImageAttachmentLimits(observations.value(sessionId, 'imageLimits')))
+    setContinuable(observations.canContinue(sessionId))
   }
 
   /** Live frame handling: session events append rows; turn/end reconciles with history. */
   async function onFrame(frame: ServerFrame): Promise<void> {
     if (frame.t !== 'event') return
+    if (frame.frame.method === 'session/state') {
+      const { sessionId, ...observed } = frame.frame.payload as SessionState & { sessionId: string }
+      if (!observationsRef.current.setState(sessionId, observed)) return
+      sessionRuntimeRef.current.setRunning(sessionId, observed.running)
+      applyObservedSession(sessionId)
+      return
+    }
     if (frame.frame.method === 'session/assistant-stream') {
-      const payload = frame.frame.payload as { sessionId?: unknown; snapshotId?: unknown; frame?: unknown } | undefined
+      const payload = frame.frame.payload as {
+        sessionId?: unknown; snapshotId?: unknown; frame?: unknown; history?: HistoryPage
+      } | undefined
       if (typeof payload?.sessionId !== 'string' || typeof payload.frame !== 'object' || payload.frame === null) return
       const sessionId = payload.sessionId
       const stream = assistantStreamsRef.current.get(sessionId) ?? new AssistantStreamView()
@@ -1238,7 +1215,8 @@ export function App(): React.JSX.Element {
         // beat it through the RPC channel. Other pending cuts may belong to a
         // newer follower whose baseline is still queued behind this one.
         pendingHistoriesRef.current.delete(payload.snapshotId)
-        if (pending !== undefined) applyHistory(sessionId, pending.history)
+        const history = payload.history ?? pending?.history
+        if (history !== undefined) applyHistory(sessionId, history)
       }
       setStreamRow(stream.row())
       if (update === 'rebaseline') await rebaselineStream(sessionId)
@@ -1263,15 +1241,19 @@ export function App(): React.JSX.Element {
       && typeof frame.frame.payload === 'object'
       && frame.frame.payload !== null) {
       const projection = frame.frame.payload as {
-        sessionId?: unknown
-        key?: unknown
-        value?: unknown
-        seq?: unknown
+        sessionId: string
+        changes: ProjectionChange[]
+        seq: number
       }
-      if (typeof projection.sessionId === 'string'
-        && projection.key === 'imageLimits'
-        && typeof projection.seq === 'number') {
-        applyImageProjection(projection.sessionId, projection.seq, projection.value)
+      observationsRef.current.change(projection.sessionId, projection.seq, projection.changes)
+      applyObservedSession(projection.sessionId)
+      if (projection.sessionId === sessionRef.current) {
+        if (projection.changes.some(change => change.key === 'modelSelection')) {
+          await refreshSessionModels(projection.sessionId)
+        }
+        if (projection.changes.some(change => change.key === 'permissions')) {
+          await refreshSessionPermissions(projection.sessionId)
+        }
       }
       return
     }
@@ -1294,27 +1276,18 @@ export function App(): React.JSX.Element {
       return
     }
     if (payload.event.type === 'turn/start') {
-      sessionRuntimeRef.current.startTurn(payload.sessionId)
       if (payload.sessionId !== sessionRef.current) return
       stoppingRef.current = false
       setStopping(false)
-      setWorking(true)
       return
     }
     if (payload.event.type === 'turn/end') {
-      sessionRuntimeRef.current.finishTurn(payload.sessionId)
+      sessionRuntimeRef.current.clearQuestions(payload.sessionId)
       if (payload.sessionId !== sessionRef.current) return
       stoppingRef.current = false
       setStopping(false)
-      setWorking(false)
       clearQuestions()
       await refreshHistory(payload.sessionId)
-      return
-    }
-    if (payload.event.type === 'permission/preset') {
-      // Another panel (or the Web GUI) may have switched this Session's preset;
-      // the projection is the authority, so re-read it for every own Session.
-      if (payload.sessionId === sessionRef.current) void refreshSessionPermissions(payload.sessionId)
       return
     }
     if (payload.sessionId !== sessionRef.current) return
@@ -1324,7 +1297,6 @@ export function App(): React.JSX.Element {
       return
     }
     if (payload.event.type === 'tool/call') {
-      setWorking(true)
       const summary = toolSummary(payload.event.data?.name ?? 'tool', payload.event.data?.arguments, locale)
       setRows((prev) => appendLiveRow(prev, 'tool', summary, nextSeq()))
       return
@@ -1402,6 +1374,8 @@ export function App(): React.JSX.Element {
   function applyHistory(id: string, history: HistoryPage): void {
     if (sessionRef.current !== id) return
     const followed = followSnapshotsRef.current.get(id)
+    // 同一基线可能先通过事件到达，再由 RPC 返回；只发布一次以保留实时追加内容。
+    if (history.snapshotId !== undefined && followed?.id === history.snapshotId && followed.applied) return
     // A newer history request may have replaced this follower while the RPC
     // response was travelling. Its older cut cannot replace the current view.
     if (history.snapshotId !== undefined && followed !== undefined && followed.id !== history.snapshotId) {
@@ -1423,7 +1397,10 @@ export function App(): React.JSX.Element {
       followed.applied = true
       followed.suffix = []
     }
-    applyHistoryImageProjection(id, history.projections)
+    observationsRef.current.baseline(id, history.projections ?? { asOfSeq: -1, values: {} })
+    applyObservedSession(id)
+    void refreshSessionModels(id)
+    void refreshSessionPermissions(id)
     const historyTitle = latestSessionTitle(events)
     if (historyTitle !== undefined) setSessionTitle(historyTitle)
     setRows(mergeHistoryRows(events, nextSeq, locale))
@@ -1463,6 +1440,7 @@ export function App(): React.JSX.Element {
 
   /** Pull the advisory model directory for the active session into the composer menu. */
   async function refreshSessionModels(sessionId: string | null = sessionRef.current): Promise<void> {
+    const request = ++modelRequestRef.current
     if (sessionId === null) {
       setSessionModels(null)
       setShowModelPicker(false)
@@ -1479,7 +1457,7 @@ export function App(): React.JSX.Element {
           models: Array<{ id: string; name: string; reasoning?: { efforts?: Array<{ id?: unknown; name?: unknown }> } }>
         }>
       }>('session.models', { sessionId })
-      if (sessionRef.current !== sessionId) return
+      if (sessionRef.current !== sessionId || request !== modelRequestRef.current) return
       const sessionOptions = (result.groups ?? []).flatMap((group) => group.models.map((model) => ({
         provider: group.id,
         providerName: group.name,
@@ -1498,7 +1476,7 @@ export function App(): React.JSX.Element {
         options,
       })
     } catch (cause) {
-      if (sessionRef.current !== sessionId) return
+      if (sessionRef.current !== sessionId || request !== modelRequestRef.current) return
       // Host-wide settings still list configured relays before a session exists.
       // An empty fallback is reported instead of a silently grey chip.
       setSessionModels(fromSettings === null
@@ -1624,6 +1602,7 @@ export function App(): React.JSX.Element {
 
   /** Pull the Session's permission directory (catalog plus its current preset). */
   async function refreshSessionPermissions(sessionId: string | null = sessionRef.current): Promise<void> {
+    const request = ++permissionRequestRef.current
     if (sessionId === null) {
       setSessionPermissions(null)
       setShowPermissionPicker(false)
@@ -1631,12 +1610,12 @@ export function App(): React.JSX.Element {
     }
     try {
       const result = await api.rpc<unknown>('session.permissions', { sessionId })
-      if (sessionRef.current !== sessionId) return
+      if (sessionRef.current !== sessionId || request !== permissionRequestRef.current) return
       const parsed = parseSessionPermissions(result)
       setSessionPermissions(parsed)
       if (parsed === null) setPermissionError(copy.app.permissionUnavailable)
     } catch (cause) {
-      if (sessionRef.current !== sessionId) return
+      if (sessionRef.current !== sessionId || request !== permissionRequestRef.current) return
       setSessionPermissions(null)
       setPermissionError(isUnavailableMethod(cause) ? copy.app.permissionUnavailable : describeCatalogFailure(cause))
     }
@@ -1647,7 +1626,7 @@ export function App(): React.JSX.Element {
    * A provisional Session answers empty with `provisional: true`; the panel
    * then keeps the last real directory and says when it becomes authoritative.
    */
-  async function refreshComposerCatalogs(sessionId: string | null = sessionRef.current): Promise<void> {
+  async function refreshComposerCatalogs(sessionId: string | null = sessionRef.current, passive = true): Promise<void> {
     if (sessionId === null) {
       setCommandDirectory(null)
       setSkillDirectory(null)
@@ -1655,7 +1634,7 @@ export function App(): React.JSX.Element {
       return
     }
     const [commands, skills] = await Promise.all([
-      api.rpc<unknown>('commands.list', { sessionId }).catch((cause: unknown) => cause),
+      api.rpc<unknown>('commands.list', { sessionId, passive }).catch((cause: unknown) => cause),
       api.rpc<unknown>('skills.list', { sessionId }).catch((cause: unknown) => cause),
     ])
     if (sessionRef.current !== sessionId) return
@@ -1978,7 +1957,7 @@ export function App(): React.JSX.Element {
       void api.clearSelection().catch(() => {})
     }
     setImageLimits(null)
-    imageProjectionRef.current = { sessionId: null, seq: Number.NEGATIVE_INFINITY, limits: null }
+    setContinuable(false)
     setWorking(nextWorking)
     setStopping(false)
     stoppingRef.current = false
@@ -2133,6 +2112,28 @@ export function App(): React.JSX.Element {
     }
   }
 
+  async function continueGeneration(): Promise<void> {
+    const id = sessionRef.current
+    if (id === null || sendingRef.current || sessionChangingRef.current
+      || !observationsRef.current.canContinue(id)) return
+    sendingRef.current = true
+    setBusy(true)
+    setWorking(true)
+    setContinuable(false)
+    setError(null)
+    try {
+      await api.rpc('session.prompt', { sessionId: id, mode: 'queue', content: [] })
+    } catch (cause) {
+      if (sessionRef.current === id) {
+        setError(describeCatalogFailure(cause))
+        applyObservedSession(id)
+      }
+    } finally {
+      setBusy(false)
+      sendingRef.current = false
+    }
+  }
+
   /** Cancel the active turn while keeping the sidebar session available. */
   async function stopTurn(): Promise<void> {
     const id = sessionRef.current
@@ -2142,11 +2143,6 @@ export function App(): React.JSX.Element {
     setError(null)
     try {
       await api.rpc('session.cancel', { sessionId: id })
-      if (sessionRef.current === id) {
-        sessionRuntimeRef.current.finishTurn(id)
-        setWorking(false)
-        clearQuestions()
-      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -2421,25 +2417,6 @@ export function App(): React.JSX.Element {
     }
   }
 
-  /**
-   * Ask the background to move this browser's visible tab back to the page the
-   * assistant is bound to. A stale revision means the user already switched
-   * again; the fresh state is on its way, so that case stays silent.
-   */
-  async function returnToControlledTab(): Promise<void> {
-    if (tabAffinity === null || tabAffinityReturnPending) return
-    setTabAffinityReturnPending(true)
-    try {
-      await api.returnToControlledTab(tabAffinity.revision)
-    } catch (cause) {
-      if (!(cause instanceof PanelRpcError && cause.code === 'stale-revision')) {
-        setError(cause instanceof Error ? cause.message : String(cause))
-      }
-    } finally {
-      setTabAffinityReturnPending(false)
-    }
-  }
-
   function addTrustedOrigin(): void {
     const origin = normalizeWebOrigin(trustedOriginInput)
     if (origin === null) return
@@ -2457,7 +2434,8 @@ export function App(): React.JSX.Element {
 
   // 状态栏只显示连接状态；快照上限是技术细节，在设置页说明（见 hint）。
   // Discovery can end in a confirmed miss; that is more useful than "未连接".
-  const statusText = state === 'stopped' && discovery === 'not-found'
+  const statusText = connectionIssue !== null ? copy.connectionIssue[connectionIssue]
+    : state === 'stopped' && discovery === 'not-found'
     ? copy.statusNotFound
     : copy.status[state]
   const sessionMenuTitle = sessionTitle ?? copy.app.newSession
@@ -2586,6 +2564,9 @@ export function App(): React.JSX.Element {
             </select>
           </label>
         </div>
+        <TextSizePanel scale={uiScale} copy={copy}
+          onStep={(direction) => changeUiScale(stepUiScale(uiScaleRef.current, direction))}
+          onReset={() => changeUiScale(DEFAULT_UI_SCALE)} />
         <div className="settings-panel">
           <label>
             <span>{copy.settings.bridgeAddress}</span>
@@ -2642,6 +2623,29 @@ export function App(): React.JSX.Element {
               ? null
               : <small className="device-connected">{copy.settings.detectConnected(bridgeAddress)}</small>}
           </div>
+          <label className="setting-toggle">
+            <span className="setting-toggle-copy">
+              <strong>{copy.settings.persistentConnection}</strong>
+              <small>{copy.settings.persistentConnectionHelp}</small>
+            </span>
+            <input
+              className="setting-toggle-input"
+              type="checkbox"
+              checked={settings?.persistentConnection ?? false}
+              onChange={(event) => setSettings((current) => current === null
+                ? current : { ...current, persistentConnection: event.target.checked })}
+            />
+            <span className="setting-toggle-control" aria-hidden="true"><span /></span>
+          </label>
+          <div className="bridge-detection-actions">
+            <button type="button" className="secondary" onClick={() => {
+              void api.updateSettings({}, { reconnect: true }).then(undefined, (cause: unknown) => {
+                setError(cause instanceof Error ? cause.message : String(cause))
+              })
+            }}>{copy.settings.reconnect}</button>
+            <small>{copy.settings.reconnectHelp}</small>
+          </div>
+          {connectionIssue === null ? null : <small role="status">{copy.connectionIssue[connectionIssue]}</small>}
           <label>
             <span>Token</span>
             <small>{copy.settings.tokenHelp}</small>
@@ -2737,6 +2741,21 @@ export function App(): React.JSX.Element {
               onChange={(event) => setSettings((current) => current === null
                 ? current
                 : { ...current, autoResumeSession: event.target.checked })}
+            />
+            <span className="setting-toggle-control" aria-hidden="true"><span /></span>
+          </label>
+          <label className="setting-toggle">
+            <span className="setting-toggle-copy">
+              <strong>{copy.settings.askOnTabSwitch}</strong>
+              <small>{copy.settings.askOnTabSwitchHelp}</small>
+            </span>
+            <input
+              className="setting-toggle-input"
+              type="checkbox"
+              checked={settings?.askOnTabSwitch ?? true}
+              onChange={(event) => setSettings((current) => current === null
+                ? current
+                : { ...current, askOnTabSwitch: event.target.checked })}
             />
             <span className="setting-toggle-control" aria-hidden="true"><span /></span>
           </label>
@@ -2868,6 +2887,7 @@ export function App(): React.JSX.Element {
           <button className="secondary" onClick={() => setShowSettings(false)}>{copy.settings.cancel}</button>
         </div>
         <p className="hint">{copy.settings.snapshotHint(caps?.snapshotMaxChars ?? DEFAULT_SNAPSHOT_MAX_CHARS)}</p>
+        <UninstallCard copy={copy.uninstall} />
       </div>{approvalDialog}</>
     )
   }
@@ -2891,10 +2911,6 @@ export function App(): React.JSX.Element {
             aria-label={copy.app.newSession} title={copy.app.newSession}>
             <PlusIcon />
           </button>
-          <button className="icon-button text-size-trigger" onClick={() => setShowTextSize((open) => !open)}
-            aria-expanded={showTextSize} aria-label={copy.textSize.open} title={copy.textSize.open}>
-            <TextSizeIcon />
-          </button>
           <button className="icon-button settings-trigger" onClick={() => {
             setShowModelPicker(false)
             setShowSettings(true)
@@ -2902,17 +2918,10 @@ export function App(): React.JSX.Element {
             aria-label={copy.app.openSettings} title={copy.app.settings}><SettingsIcon /></button>
         </div>
       </header>
-      {showTextSize && (
-        <TextSizePanel scale={uiScale} copy={copy}
-          onStep={(direction) => changeUiScale(stepUiScale(uiScaleRef.current, direction))}
-          onReset={() => changeUiScale(DEFAULT_UI_SCALE)} />
-      )}
       <TabAffinityBanner
         state={tabAffinity}
         copy={copy}
         onDecision={decideTabAffinity}
-        onReturn={returnToControlledTab}
-        returnPending={tabAffinityReturnPending}
       />
       {showSessionPicker && (
         <section className="session-picker" aria-label={copy.app.sessions}>
@@ -2958,19 +2967,15 @@ export function App(): React.JSX.Element {
       )}
       <div className="messages-pane">
       <div className="messages" ref={scrollRef} onScroll={syncScrollBottom}>
-        {rows.length === 0 && streamRow === null && !working && (
-          <div className="empty">
-            <span className="empty-logo"><img src={whaleUrl} alt="" /></span>
-            <div>
-              <h1>{copy.app.emptyTitle}</h1>
-              <p>{copy.app.emptyDescription}</p>
-            </div>
-            <button disabled={!sessionReady}
-              onClick={() => { void send(copy.app.overviewPrompt) }}>
-              {copy.app.overviewPage}
-            </button>
+        {rows.length === 0 && streamRow === null && !working && (<>
+          <div className="star-banner">
+            <span>{copy.app.starBanner}</span>
+            <a href={PROJECT_URL} target="_blank" rel="noreferrer noopener">{copy.app.starBannerAction}</a>
           </div>
-        )}
+          <div className="empty">
+            <DancingWhale />
+          </div>
+        </>)}
         {rows.map((row) => (
           <div key={row.seq} className={`row ${row.kind}`}>
             {row.kind === 'assistant' && <span className="assistant-avatar"><img src={whaleUrl} alt={copy.app.assistant} /></span>}
@@ -2991,6 +2996,12 @@ export function App(): React.JSX.Element {
             <span className="progress-dots" aria-hidden="true"><i /><i /><i /></span>
             <span>{rows[rows.length - 1]?.kind === 'tool' ? copy.app.organizingResults : copy.app.thinking}</span>
           </div>
+        )}
+        {continuable && !working && question === null && (
+          <button type="button" className="continue-generation" disabled={!sessionReady || busy}
+            onClick={() => { void continueGeneration() }}>
+            {copy.app.continueGeneration}
+          </button>
         )}
       </div>
       {!atBottom && (
@@ -3115,7 +3126,9 @@ export function App(): React.JSX.Element {
               if (!sendingRef.current) setDraft((current) => ({ ...current, text: e.target.value }))
               const caret = e.target.selectionStart ?? e.target.value.length
               caretRef.current = caret
-              setShowSlashMenu(slashQuery(e.target.value, caret) !== null)
+              const openingMenu = slashQuery(e.target.value, caret) !== null
+              if (openingMenu && !showSlashMenu) void refreshComposerCatalogs(sessionRef.current, false)
+              setShowSlashMenu(openingMenu)
               setSlashIndex(0)
             }}
             onKeyDown={(e) => {

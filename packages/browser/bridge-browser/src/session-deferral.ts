@@ -10,7 +10,7 @@
  * pruned after {@link PROVISIONAL_TTL_MS}.
  *
  * Provisional sessions also answer `session.models` from the host-wide
- * `session.modelCatalog` (via the Host API adapter, plus a pending switch)
+ * `models.catalog` (via the Host API adapter, plus a pending switch)
  * and remember `session.selectModel` until materialization, so the composer can
  * show a model switcher before the first message. The permission preset follows
  * the same shape: `session.permissions` answers from the process catalog plus a
@@ -201,6 +201,12 @@ export function withSessionDeferral(
       if (sessionId === undefined) return api.call(call)
       const entry = provisional.get(sessionId)
       if (entry === undefined) return api.call(call)
+      if (isRecord(call.payload) && Array.isArray(call.payload.content) && call.payload.content.length === 0) {
+        return {
+          ok: false,
+          error: { code: 'provisional-session', message: 'this session has no generation to continue', details: {} },
+        }
+      }
       const existing = materializing.get(sessionId)
       const pending = existing ?? materialize(sessionId, entry, call.signal)
       if (existing === undefined) {
@@ -245,7 +251,7 @@ async function provisionalModels(
   entry: ProvisionalEntry,
   signal: AbortSignal,
 ): Promise<HostRpcResult> {
-  // Inner API (not the deferral wrapper): session.models → session/modelCatalog.
+  // 内部接口：session.models → models/catalog。
   const catalog = await api.call({
     rpcId: crypto.randomUUID(),
     method: 'session.models',

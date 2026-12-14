@@ -21,10 +21,13 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import WebSocket from 'ws'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import LlmService, { createUserMessage, type GenerateOptions, type UserMessage } from '@deepseek-ai/dsh-llm'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -54,7 +57,7 @@ afterEach(async () => {
  */
 const RemoteApiHost = {
   name: 'remote-api-host',
-  inject: ['sessions'],
+  inject: ['sessions', 'agents'],
   apply(ctx: Context, config: { cwd: string }): void {
     const gateway = {
       wireStream: {
@@ -87,11 +90,12 @@ const RemoteApiHost = {
         if (request.peer === undefined) throw new Error('composition hosts must name the calling Peer')
         if (request.namespace === 'session' && request.method === 'create') {
           const payload = request.args.request as { sessionId?: string; cwd?: string }
-          const session = ctx.sessions.create(
-            SessionId(payload.sessionId ?? `session-${crypto.randomUUID()}`),
-            { meta: { cwd: payload.cwd ?? config.cwd } },
-          )
-          return { sessionId: session.id }
+          const handle = await ctx.agents.create({
+            sessionId: SessionId(payload.sessionId ?? `session-${crypto.randomUUID()}`),
+            agentOptions: { provider: 'test', model: 'test' },
+            meta: { cwd: payload.cwd ?? config.cwd },
+          })
+          return { sessionId: handle.agent.session.id }
         }
         if (request.namespace === 'session' && request.method === 'list') {
           return {
@@ -143,12 +147,14 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
     '  config:',
     "    host: '127.0.0.1'",
     '    port: 0',
-    "- name: '@deepseek-ai/dsh-session'",
+    "- name: '@deepseek-ai/dsh-session-store'",
+    "- name: '@deepseek-ai/dsh-session-data-persisted'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-user-questions'",
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-llm'",
     "- name: '@deepseek-ai/dsh-agent-loop'",
     `- name: '${apiHostName}'`,
@@ -170,12 +176,14 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-host-webserver', WebServer],
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionData],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-user-questions', UserQuestionService],
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRegistry],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-llm', LlmService],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop],
     [apiHostName, RemoteApiHost],
@@ -194,7 +202,10 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
   })
   await context.loader.await()
   const web = context.get('webServer') as typeof WebServer.prototype
-  return { ctx: context, configPath, port: web.port }
+  const response = await fetch(`http://127.0.0.1:${web.port}/ext/bridge-config`)
+  expect(response.status).toBe(200)
+  const config = await response.json() as { wsUrl: string }
+  return { ctx: context, configPath, port: Number(new URL(config.wsUrl).port) }
 }
 
 /** 扩展上下文 Origin（回环免 token 的必要条件）。 */
@@ -375,7 +386,7 @@ describe('real Loader composition', () => {
     send(client.ws, { t: 'rpc', id: 'c-1', method: 'session.create', payload: { cwd: root } })
     await waitFor(() => client.frames.some((f) => f.t === 'rpc.result' && f.id === 'c-1'))
     const created = client.frames.find((f): f is Extract<BridgeFrame, { t: 'rpc.result' }> => f.t === 'rpc.result' && f.id === 'c-1')!
-    expect(created.ok).toBe(true)
+    expect(created, JSON.stringify(created)).toMatchObject({ ok: true, result: { result: { ok: true, value: { sessionId: expect.any(String) } } } })
     const sessionId = ((created as { result: { result: { value: { sessionId: string } } } }).result).result.value.sessionId
     expect(sessionId).toMatch(/^session-[0-9a-f-]{36}$/)
     expect(ctx.sessions.get(SessionId(sessionId))?.header.cwd).toBe(root)
