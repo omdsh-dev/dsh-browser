@@ -68,6 +68,7 @@ describe('renderMarkdown', () => {
     ['````text\n```\n$x^2$\n````', '```\n$x^2$\n'],
     ['`` a ` $x^2$ ``', 'a ` $x^2$'],
     ['~~~text\n\\(x+y\\)\n~~~', '\\(x+y\\)\n'],
+    ['<code>$x^2$</code>', '$x^2$'],
   ])('preserves Markdown code: %s', (source, expected) => {
     const template = document.createElement('template')
     template.innerHTML = renderMarkdown(source)

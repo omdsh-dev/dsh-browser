@@ -14,7 +14,7 @@ const MARKDOWN_SANITIZE_OPTIONS = {
   ALLOW_DATA_ATTR: false,
 } satisfies Config
 
-interface Formula { tex: string; display: boolean }
+interface Formula { tex: string; display: boolean; raw: string }
 
 /** Markdown 的 code、链接和 HTML 仍由 Marked 解析。 */
 function mathExtension(name: string, block: boolean, keep: (formula: Formula) => string): TokenizerAndRendererExtension {
@@ -36,7 +36,7 @@ function mathExtension(name: string, block: boolean, keep: (formula: Formula) =>
       return { type: name, raw: match[0], tex, display: match[1] !== undefined || match[2] !== undefined }
     },
     renderer(token) {
-      const marker = keep({ tex: token.tex as string, display: token.display as boolean })
+      const marker = keep({ tex: token.tex as string, display: token.display as boolean, raw: token.raw })
       return block ? `<p>${marker}</p>\n` : marker
     },
   }
@@ -73,6 +73,10 @@ export function renderMarkdown(source: string): string {
       const formula = formulas.get(piece)
       if (!formula) {
         fragment.append(document.createTextNode(piece))
+        continue
+      }
+      if (node.parentElement?.closest('code, pre')) {
+        fragment.append(document.createTextNode(formula.raw))
         continue
       }
       // KaTeX 禁用受信任命令；原始 HTML 已先通过 DOMPurify。
