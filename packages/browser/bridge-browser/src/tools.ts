@@ -17,7 +17,17 @@ import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { browserOperation, TOOL_ACTIONS } from './tool-actions.ts'
-import type { BridgeServer } from './server.ts'
+
+/** The bridge call surface browser tools need. `BrowserGate` implements the same shape. */
+export interface BrowserToolBridge {
+  requestTool(
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+    timeoutMs?: number,
+    sessionId?: string,
+  ): Promise<unknown>
+}
 
 /** Options resolved from plugin config before tool registration. */
 export interface BrowserToolsOptions {
@@ -45,7 +55,7 @@ interface TextResult {
  * @returns a dispatcher returning the canonical `{ text }` result.
  */
 export function createBrowserToolCall(
-  bridge: BridgeServer,
+  bridge: BrowserToolBridge,
   toolTimeoutMs: number,
 ): (exec: Pick<ToolRunContext, 'agent' | 'signal'>, name: string, args: Record<string, unknown>) => Promise<TextResult> {
   return async (exec, name, args) => {
@@ -119,7 +129,7 @@ export const BROWSER_TOOL_NAMES = [
  */
 export function registerBrowserTools(
   ctx: Context,
-  bridge: BridgeServer,
+  bridge: BrowserToolBridge,
   options: BrowserToolsOptions,
 ): Map<string, () => void> {
   const disposers = new Map<string, () => void>()

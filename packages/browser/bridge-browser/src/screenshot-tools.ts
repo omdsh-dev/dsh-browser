@@ -16,7 +16,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { BridgeServer } from './server.ts'
+import type { BrowserToolBridge } from './tools.ts'
 
 /** The extension's screenshot wire payload. */
 interface ScreenshotImage {
@@ -47,7 +47,7 @@ const SUPPORTED_MEDIA_TYPES = new Set(['image/png', 'image/jpeg'])
  */
 export function registerScreenshotTool(
   ctx: Context,
-  bridge: BridgeServer,
+  bridge: BrowserToolBridge,
   options: ScreenshotToolOptions,
 ): () => void {
   // exec → projected content for this execution, mirroring the MCP adapter's
