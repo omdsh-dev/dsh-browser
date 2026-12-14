@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -6,12 +6,23 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import lockfile from 'proper-lockfile'
 import psList from 'ps-list'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
 const configPath = path.join(here, 'dsh-home.txt')
+const execute = promisify(execFile)
+
+async function processExists(pid) {
+  if (process.platform !== 'win32') return (await psList()).some(entry => entry.pid === pid)
+  // Windows 使用系统 API 枚举进程，兼容 ARM64 和未将 PowerShell 加入 PATH 的安装。
+  const shell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+  const { stdout } = await execute(shell, ['-NoProfile', '-NonInteractive', '-Command',
+    'ConvertTo-Json -InputObject @((Get-Process).Id) -Compress'], { windowsHide: true })
+  return JSON.parse(stdout).includes(pid)
+}
 
 function configUrl(address) {
   const url = new URL(address)
@@ -57,7 +68,7 @@ export async function handleCommand(message, options = {}) {
   const statePath = path.join(directory, 'host-state.json')
   try {
     let state = existsSync(statePath) ? JSON.parse(await readFile(statePath, 'utf8')) : undefined
-    if (state && !(await psList()).some(entry => entry.pid === state.pid)) {
+    if (state && !await processExists(state.pid)) {
       await rm(statePath)
       state = undefined
     }
@@ -68,7 +79,7 @@ export async function handleCommand(message, options = {}) {
       if (!sameInstance(selected, state.beacon)) throw new Error('The selected service does not match the managed instance')
       process.kill(selected.pid)
       const deadline = Date.now() + 5000
-      while ((await psList()).some(entry => entry.pid === selected.pid)) {
+      while (await processExists(selected.pid)) {
         if (Date.now() >= deadline) throw new Error('The service has not exited after the stop request')
         await delay(100)
       }

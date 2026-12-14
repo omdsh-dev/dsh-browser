@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 
 /// <summary>
@@ -21,6 +22,8 @@ internal static class Program
 
     private static int Main()
     {
+        // Process.StandardInput 使用此编码创建 StreamWriter；原生消息必须保持二进制帧头。
+        Console.InputEncoding = new UTF8Encoding(false);
         var dir = BaseDir();
         var script = Path.Combine(dir, "host.mjs");
         var log = Path.Combine(dir, "host.log");
@@ -107,6 +110,7 @@ internal static class Program
         }
 
         child.WaitForExit();
+        pumpErr.Join();
         return child.ExitCode;
     }
 }
