@@ -1,4 +1,4 @@
-import type { BridgeState } from '../background/bridge.ts'
+import type { BridgeState, BridgeStopReason } from '../background/bridge.ts'
 import type { UiLocale } from '../i18n.ts'
 
 export interface PanelCopy {
@@ -6,6 +6,7 @@ export interface PanelCopy {
   status: Record<BridgeState, string>
   /** Status shown when the startup pass found no local dsh at all. */
   statusNotFound: string
+  connectionIssue: Record<BridgeStopReason, string>
   approval: {
     eyebrow: string
     readTitle: string
@@ -74,6 +75,10 @@ export interface PanelCopy {
     bridgeAddress: string
     bridgeHelp: string
     bridgePlaceholder: string
+    persistentConnection: string
+    persistentConnectionHelp: string
+    reconnect: string
+    reconnectHelp: string
     detect: string
     detectCancel: string
     detectHelp: string
@@ -288,6 +293,12 @@ const EN: PanelCopy = {
     stopped: 'Disconnected',
   },
   statusNotFound: 'No service found',
+  connectionIssue: {
+    replaced: 'Connection taken over by another browser',
+    occupied: 'Waiting for the other browser to disconnect',
+    'upgrade-required': 'Update the dsh browser bridge to enable background connections',
+    'authentication-failed': 'Connection rejected: check the token in settings',
+  },
   approval: {
     eyebrow: 'Security check',
     readTitle: 'Allow page access?',
@@ -380,6 +391,10 @@ const EN: PanelCopy = {
     bridgeAddress: 'Bridge address',
     bridgeHelp: 'Leave blank to detect a local service automatically',
     bridgePlaceholder: 'Auto-detect (desktop beacon 43189–43198 included)',
+    persistentConnection: 'Keep connected in the background',
+    persistentConnectionHelp: 'Connect when the browser starts and recover connections while the sidebar is closed. Only one browser can hold the connection. Background connections wait until it is available. Approval settings still apply.',
+    reconnect: 'Reconnect',
+    reconnectHelp: 'Connect using the saved settings and take over the connection if another browser is using it.',
     detect: 'Detect',
     detectCancel: 'Cancel',
     detectHelp: 'Probes this machine once and lists every local dsh instance.',
@@ -596,6 +611,12 @@ const ZH: PanelCopy = {
     stopped: '未连接',
   },
   statusNotFound: '未找到服务',
+  connectionIssue: {
+    replaced: '连接已由其他浏览器接管',
+    occupied: '正在等待其他浏览器释放连接',
+    'upgrade-required': '请更新 dsh 浏览器桥接服务以启用后台连接',
+    'authentication-failed': '连接认证失败，请检查设置中的令牌',
+  },
   approval: {
     eyebrow: '安全检查',
     readTitle: '允许读取页面？',
@@ -688,6 +709,10 @@ const ZH: PanelCopy = {
     bridgeAddress: '桥地址',
     bridgeHelp: '留空时自动检测本机服务',
     bridgePlaceholder: '自动检测（含桌面版信标 43189–43198）',
+    persistentConnection: '保持后台连接',
+    persistentConnectionHelp: '浏览器启动后自动连接，侧边栏关闭时也会恢复连接。同一时间只有一个浏览器能够持有连接，后台连接会等待服务空闲。审批设置继续生效。',
+    reconnect: '重新连接',
+    reconnectHelp: '使用已保存的设置连接；如果其他浏览器正在使用连接，将主动接管。',
     detect: '自动检测',
     detectCancel: '取消',
     detectHelp: '探测一次本机，并列出所有本地 dsh 实例。',

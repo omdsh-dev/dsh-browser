@@ -7,7 +7,7 @@
 
 import type { BridgeCaps, RespondResult } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import type { BridgeState } from '../background/bridge.ts'
+import type { BridgeState, BridgeStopReason } from '../background/bridge.ts'
 import type { Settings } from '../background/index.ts'
 import type { TabAffinityDecision, TabAffinityState } from '../background/tab-affinity.ts'
 import type { ApprovalDecision, ApprovalRequest } from '../security/approval.ts'
@@ -74,6 +74,7 @@ interface StatusMessage {
   caps: BridgeCaps | null
   discovery?: DiscoveryStatus
   address?: string
+  connectionIssue?: BridgeStopReason | null
 }
 
 interface DiscoveryProgressMessage {
@@ -182,7 +183,7 @@ function panelRpcError(failure: RpcFailurePayload | undefined, fallbackMessage: 
 export interface PanelApi {
   rpc<T = unknown>(method: string, payload?: unknown): Promise<T>
   respond(rpcId: string, result: RespondResult): Promise<unknown>
-  onStatus(callback: (state: BridgeState, caps: BridgeCaps | null, discovery: DiscoveryStatus, address?: string) => void): () => void
+  onStatus(callback: (state: BridgeState, caps: BridgeCaps | null, discovery: DiscoveryStatus, address?: string, issue?: BridgeStopReason | null) => void): () => void
   onEvent(callback: (frame: ServerFrame) => void): () => void
   onApprovalRequest(callback: (request: ApprovalRequest) => void): () => void
   onApprovalResolved(callback: (id: string) => void): () => void
@@ -213,7 +214,7 @@ export interface PanelApi {
   /** Scope this panel's selections to its own browser window. */
   registerWindow(windowId: number): Promise<void>
   setActiveSession(sessionId: string, isNew?: boolean): Promise<void>
-  updateSettings(settings: Partial<PanelSettings>): Promise<void>
+  updateSettings(settings: Partial<PanelSettings>, options?: { reconnect: boolean }): Promise<void>
   requestStatus(): Promise<void>
 }
 
@@ -237,7 +238,7 @@ export function connectPanel(): PanelApi {
     resolve: () => void
     reject: (error: Error) => void
   }>()
-  const statusListeners = new Set<(state: BridgeState, caps: BridgeCaps | null, discovery: DiscoveryStatus, address?: string) => void>()
+  const statusListeners = new Set<(state: BridgeState, caps: BridgeCaps | null, discovery: DiscoveryStatus, address?: string, issue?: BridgeStopReason | null) => void>()
   const discoveryProgressListeners = new Set<(progress: DiscoveryProgress) => void>()
   const pendingScans = new Map<string, { resolve: (instances: BridgeInstance[]) => void; reject: (error: Error) => void }>()
   const eventListeners = new Set<(frame: ServerFrame) => void>()
@@ -299,6 +300,7 @@ export function connectPanel(): PanelApi {
             msg.caps,
             msg.discovery ?? 'idle',
             typeof msg.address === 'string' ? msg.address : undefined,
+            msg.connectionIssue ?? null,
           )
         }
         break
@@ -632,13 +634,13 @@ export function connectPanel(): PanelApi {
     setActiveSession(sessionId, isNew) {
       return send({ type: 'session.active', sessionId, isNew })
     },
-    updateSettings(next) {
+    updateSettings(next, options) {
       const id = crypto.randomUUID()
       return new Promise<void>((resolve, reject) => {
         const entry = { resolve, reject }
         pendingSettings.set(id, entry)
         void send(
-          { type: 'settings', id, settings: next },
+          { type: 'settings', id, settings: next, ...(options?.reconnect ? { reconnect: true } : {}) },
           { kind: 'settings', id },
         ).catch((cause: unknown) => {
           if (pendingSettings.get(id) !== entry) return
