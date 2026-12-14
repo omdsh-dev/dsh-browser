@@ -323,6 +323,12 @@ export interface BridgeConfigPayload {
   wsUrl: string
   /** 支持原子的空闲连接申请。 */
   idleClaim?: true
+  /**
+   * Host web origin for HTTP clients (MCP `POST /ext/mcp`). Present when the
+   * beacon answers: `wsUrl` then points at the beacon itself so Chrome
+   * extension Origins bypass the host fence, while MCP still dials the host.
+   */
+  httpOrigin?: string
   /** Set when a fixed-port discovery beacon (not the host route) answered. */
   beacon?: true
   /** Host process id, for telling several local instances apart. */
@@ -342,16 +348,22 @@ export interface BridgeInstanceInfo {
  * @param bridgePort - port serving the bridge WebSocket.
  * @param info - optional instance metadata.
  * @param beacon - mark the answer as coming from a beacon.
+ * @param hostPort - real host webserver port; when set with `beacon`, also
+ *   publishes {@link BridgeConfigPayload.httpOrigin} for MCP.
  * @returns the payload to serialize.
  */
 export function bridgeConfigPayload(
   bridgePort: number,
   info: BridgeInstanceInfo = {},
   beacon = false,
+  hostPort?: number,
 ): BridgeConfigPayload {
   return {
     wsUrl: `ws://127.0.0.1:${String(bridgePort)}${BRIDGE_PATH}`,
     idleClaim: true,
+    ...(beacon && hostPort !== undefined
+      ? { httpOrigin: `http://127.0.0.1:${String(hostPort)}` }
+      : {}),
     ...(beacon ? { beacon: true as const } : {}),
     ...(info.pid === undefined ? {} : { pid: info.pid }),
     ...(info.startedAt === undefined ? {} : { startedAt: info.startedAt }),
@@ -390,9 +402,21 @@ export function parseBridgeConfigPayload(value: unknown): BridgeConfigPayload | 
   if (typeof value !== 'object' || value === null) return undefined
   const body = value as Record<string, unknown>
   if (typeof body.wsUrl !== 'string' || !isLoopbackBridgeUrl(body.wsUrl)) return undefined
+  let httpOrigin: string | undefined
+  if (typeof body.httpOrigin === 'string') {
+    try {
+      const origin = new URL(body.httpOrigin)
+      if (origin.protocol === 'http:' && (origin.hostname === '127.0.0.1' || origin.hostname === 'localhost' || origin.hostname === '[::1]' || origin.hostname === '::1') && (origin.pathname === '/' || origin.pathname === '')) {
+        httpOrigin = origin.origin
+      }
+    } catch {
+      httpOrigin = undefined
+    }
+  }
   return {
     wsUrl: body.wsUrl,
     ...(body.idleClaim === true ? { idleClaim: true as const } : {}),
+    ...(httpOrigin === undefined ? {} : { httpOrigin }),
     ...(body.beacon === true ? { beacon: true as const } : {}),
     ...(typeof body.pid === 'number' && Number.isInteger(body.pid) && body.pid > 0 ? { pid: body.pid } : {}),
     ...(typeof body.startedAt === 'string' && body.startedAt !== '' ? { startedAt: body.startedAt } : {}),

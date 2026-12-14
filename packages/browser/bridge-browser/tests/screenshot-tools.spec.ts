@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import type { BridgeServer } from '../src/server.ts'
 import { registerScreenshotTool } from '../src/screenshot-tools.ts'
 
 interface StoredImage { data: Uint8Array; mediaType: string }
@@ -39,15 +38,14 @@ function makeHarness(options: {
     },
     get: vi.fn((name: string) => (name === 'attachments' ? attachments : undefined)),
   } as unknown as Context
-  const requestTool = vi.fn(async (_name: string, args: Record<string, unknown>) => {
+  const callDsh = vi.fn(async (_sessionId: string | undefined, _name: string, args: Record<string, unknown>) => {
     const capture = options.capture ?? (() => ({ image: { data: PNG_BASE64, mediaType: 'image/png' } }))
     return capture(args)
   })
-  const bridge = { requestTool } as unknown as BridgeServer
-  const dispose = registerScreenshotTool(ctx, bridge, { toolTimeoutMs: 1_000 })
+  const dispose = registerScreenshotTool(ctx, { callDsh }, { toolTimeoutMs: 1_000 })
   const tool = registered.find((r) => r.name === 'browser_screenshot')?.definition
   if (tool === undefined) throw new Error('screenshot tool was not registered')
-  return { ctx, requestTool, saved, tool, dispose }
+  return { ctx, callDsh, saved, tool, dispose }
 }
 
 const exec = () => ({ signal: new AbortController().signal })
@@ -62,12 +60,12 @@ describe('registerScreenshotTool', () => {
   })
 
   it('stores the captured pixels once and returns metadata only', async () => {
-    const { tool, saved, requestTool } = makeHarness()
+    const { tool, saved, callDsh } = makeHarness()
     const result = await (tool.execute as (args: unknown, e: unknown) => Promise<unknown>)({}, exec()) as {
       text: string
       image: { attachmentId: string; mediaType: string; bytes: number; width: number; height: number; data?: string }
     }
-    expect(requestTool).toHaveBeenCalledWith('browser_screenshot', { format: 'png' }, expect.anything(), 1_000)
+    expect(callDsh).toHaveBeenCalledWith(undefined, 'browser_screenshot', { format: 'png' }, expect.anything(), 1_000)
     expect(saved).toHaveLength(1)
     expect(saved[0]!.mediaType).toBe('image/png')
     expect(Buffer.from(saved[0]!.data).toString('base64')).toBe(PNG_BASE64)
@@ -92,9 +90,9 @@ describe('registerScreenshotTool', () => {
   })
 
   it('forwards jpeg format and quality to the extension', async () => {
-    const { tool, requestTool } = makeHarness()
+    const { tool, callDsh } = makeHarness()
     await (tool.execute as (args: unknown, e: unknown) => Promise<unknown>)({ format: 'jpeg', quality: 70 }, exec())
-    expect(requestTool).toHaveBeenCalledWith('browser_screenshot', { format: 'jpeg', quality: 70 }, expect.anything(), 1_000)
+    expect(callDsh).toHaveBeenCalledWith(undefined, 'browser_screenshot', { format: 'jpeg', quality: 70 }, expect.anything(), 1_000)
   })
 
   it('retries once as jpeg when png admission hits the byte limit', async () => {

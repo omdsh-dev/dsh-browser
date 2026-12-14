@@ -28,7 +28,9 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type { WebRoute, WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { BridgeServer } from './server.ts'
+import { BridgeServer, isLoopbackAddress } from './server.ts'
+import { BrowserGate } from './browser-gate.ts'
+import { createMcpHandler, MCP_PATH } from './mcp-route.ts'
 import { BrowserContextInjector } from './browser-context.ts'
 import { createBrowserToolCall, registerBrowserTools } from './tools.ts'
 import { registerScreenshotTool } from './screenshot-tools.ts'
@@ -47,7 +49,7 @@ import { isLoopbackBindAddress, startDiscoveryBeacon, type DiscoveryBeacon } fro
 import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace } from './session-workspace.ts'
 import { purgeSessionFiles, type SessionPurgeDeps } from './session-purge.ts'
-import { resolveToken } from './token.ts'
+import { resolveToken, verifyToken } from './token.ts'
 import {
   createRemoteHostApi,
   type HostConnectionLike,
@@ -243,6 +245,7 @@ async function mountBridge(
     await purgeSessionFiles(deps, sessionId)
   }
 
+  let onExtensionLost = (): void => {}
   const server = new BridgeServer({
     token: tokenRes.token,
     api,
@@ -256,18 +259,25 @@ async function mountBridge(
     injectBrowserSnapshot: (sessionId, snapshot) => { browserContext.inject(sessionId, snapshot) },
     purgeSession,
     onCapsChange: () => { syncDevToolsTools() },
+    onConnectionLost: () => { onExtensionLost() },
   })
+  const gate = new BrowserGate({
+    requestTool: (name, args, signal, timeoutMs, sessionId) =>
+      server.requestTool(name, args, signal, timeoutMs, sessionId),
+    hasConnection: () => server.hasConnection(),
+  }, { maxTimeoutMs: resolved.toolTimeoutMs })
+  onExtensionLost = () => { gate.onExtensionDisconnected() }
 
   // 异步 disposer：HMR/卸载时先等桥完全关闭（socket/泵/acceptor 静默）再继续。
   ctx.effect(() => () => server.close(), 'bridge-browser: bridge server')
 
   ctx.effect(() => {
-    const disposers = registerBrowserTools(ctx, server, {
+    const disposers = registerBrowserTools(ctx, gate, {
       toolTimeoutMs: resolved.toolTimeoutMs,
       snapshotMaxChars: resolved.snapshotMaxChars,
       maxInteractiveItems: resolved.maxInteractiveItems,
     })
-    const disposeScreenshot = registerScreenshotTool(ctx, server, {
+    const disposeScreenshot = registerScreenshotTool(ctx, gate, {
       toolTimeoutMs: resolved.toolTimeoutMs,
     })
     return () => {
@@ -280,7 +290,7 @@ async function mountBridge(
   // extension advertises the capability (Chrome builds), so a Firefox or older
   // extension never offers tools it cannot serve. The extension keeps its own
   // approval policy in front of every call.
-  const devToolsCall = createBrowserToolCall(server, resolved.toolTimeoutMs)
+  const devToolsCall = createBrowserToolCall(gate, resolved.toolTimeoutMs)
   let devToolsDisposers: Map<string, () => void> | undefined
   const syncDevToolsTools = (): void => {
     const supported = server.devToolsSupported()
@@ -343,18 +353,36 @@ async function mountBridge(
     path: BRIDGE_CONFIG_PATH,
     auth: 'anonymous',
     handler: (_req, res) => {
-      const port = beacon?.port ?? ctx.webServer.port
+      const webPort = ctx.webServer.port
+      const port = beacon?.port ?? webPort
       if (typeof port !== 'number' || port < 1) {
         res.writeHead(503)
         res.end()
         return
       }
-      const body = JSON.stringify(bridgeConfigPayload(port, INSTANCE_INFO))
+      const body = JSON.stringify(bridgeConfigPayload(
+        port,
+        INSTANCE_INFO,
+        beacon !== undefined,
+        beacon !== undefined && typeof webPort === 'number' ? webPort : undefined,
+      ))
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(body)
     },
   }
   ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: MCP_PATH,
+    auth: 'anonymous',
+    handler: createMcpHandler({
+      token: tokenRes.token,
+      gate,
+      toolTimeoutMs: resolved.toolTimeoutMs,
+      verifyToken,
+      isLoopback: isLoopbackAddress,
+    }),
+  } satisfies WebRoute), 'bridge-browser: /ext/mcp')
 
   ctx.logger.info(
     tokenRes.generated

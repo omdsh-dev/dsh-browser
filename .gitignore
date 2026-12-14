@@ -1,8 +1,12 @@
 node_modules/
 **/lib/
+*.tsbuildinfo
 !benchmark/lib/
 !benchmark/lib/**
 **/dist/
 **/dist-firefox/
 coverage/
 .artifacts/
+.pnpm-store/
+.tools/
+.DS_Store

@@ -76,13 +76,13 @@ describe('registerBrowserDevTools', () => {
   })
 
   it('associates devtools calls with the owning Agent session', async () => {
-    const { ctx, requestTool, registered } = makeHarness()
-    const bridge = { requestTool } as unknown as Parameters<typeof createBrowserToolCall>[0]
-    registerBrowserDevTools(ctx, createBrowserToolCall(bridge, 1_000), OPTIONS)
+    const { ctx, registered } = makeHarness()
+    const callDsh = vi.fn(async () => ({ text: 'ok' }))
+    registerBrowserDevTools(ctx, createBrowserToolCall({ callDsh }, 1_000), OPTIONS)
     const tool = registered.find((entry) => entry.name === 'browser_devtools_network')!
     const exec = { signal: new AbortController().signal, agent: { id: 'session-browser' } }
     await (tool.definition.execute as (args: unknown, e: typeof exec) => Promise<unknown>)({ action: 'start' }, exec)
-    expect(requestTool).toHaveBeenCalledWith('browser_devtools_network', { action: 'start' }, exec.signal, 1_000, 'session-browser')
+    expect(callDsh).toHaveBeenCalledWith('session-browser', 'browser_devtools_network', { action: 'start' }, exec.signal, 1_000)
   })
 
   it('normalizes a result that carries no text', async () => {
