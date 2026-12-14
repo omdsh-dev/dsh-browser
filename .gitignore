@@ -15,3 +15,8 @@ native-host/host-operation.lock/
 native-host/node-path.txt
 native-host/dsh-home.txt
 native-host/com.dsh.browser_host.json
+
+package-lock.json
+packages/browser/bridge-browser/package-lock.json
+node_modules/
+packages/*/*/node_modules/

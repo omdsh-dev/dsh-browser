@@ -24,6 +24,15 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown('第一行\n第二行')).toContain('<br>')
   })
 
+  it('preserves checked and unchecked Markdown tasks as read-only markers', () => {
+    const template = document.createElement('template')
+    template.innerHTML = renderMarkdown('- [x] Done\n- [ ] Pending\n- Regular item')
+
+    expect(Array.from(template.content.querySelectorAll('li'), (item) => item.textContent?.trim()))
+      .toEqual(['☑ Done', '☐ Pending', 'Regular item'])
+    expect(template.content.querySelector('input')).toBeNull()
+  })
+
   it('strips scripts and event handlers (XSS defense)', () => {
     const html = renderMarkdown('<script>alert(1)</script><img src="x" onerror="alert(1)">\n\n**ok**')
     expect(html).not.toContain('<script')
@@ -61,6 +70,15 @@ describe('renderMarkdown', () => {
     template.innerHTML = renderMarkdown('\\(x + y\\) and $x^2$\n\n$$x+y$$\n\n\\[x+y\\]')
     expect(template.content.querySelectorAll('.katex')).toHaveLength(4)
     expect(template.content.querySelectorAll('.katex-display')).toHaveLength(2)
+  })
+
+  it('renders formulas inside checked and unchecked tasks', () => {
+    const template = document.createElement('template')
+    template.innerHTML = renderMarkdown('- [x] Compute $x^2$\n- [ ] Verify \\(x+y\\)')
+    const items = Array.from(template.content.querySelectorAll('li'))
+    expect(items.map((item) => item.firstChild?.textContent)).toEqual(['☑ Compute ', '☐ Verify '])
+    expect(items.map((item) => item.querySelectorAll('.katex').length)).toEqual([1, 1])
+    expect(template.content.querySelector('input')).toBeNull()
   })
 
   it.each([

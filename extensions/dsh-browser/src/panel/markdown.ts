@@ -54,6 +54,11 @@ export function renderMarkdown(source: string): string {
   const markdown = new Marked({
     gfm: true,
     breaks: true,
+    renderer: {
+      checkbox({ checked }) {
+        return checked ? '☑ ' : '☐ '
+      },
+    },
     extensions: [mathExtension('displayMath', true, keep), mathExtension('inlineMath', false, keep)],
   })
   const template = document.createElement('template')

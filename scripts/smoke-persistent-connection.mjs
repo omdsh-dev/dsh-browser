@@ -250,6 +250,17 @@ try {
 
   const enable = await openControl(alpha)
   const savedHostUrl = `${hostUrl.replace('http:', 'ws:')}/ext/bridge`
+  for (const hostname of ['localhost', '[::1]']) {
+    const manual = new URL(savedHostUrl)
+    manual.hostname = hostname
+    await settings(enable, { bridgeUrl: manual.href, persistentConnection: true })
+    await waitFor(() => owner('Persistent Alpha'), `manual ${hostname} connection`)
+    const saved = await alpha.context.serviceWorkers()[0].evaluate(async () => (
+      await chrome.storage.local.get('dshSettings')
+    ).dshSettings.bridgeUrl)
+    assert.equal(saved, manual.href)
+  }
+  passed('manual localhost and IPv6 aliases resolve the host-advertised beacon through the extension CSP without rewriting saved settings')
   await settings(enable, { bridgeUrl: savedHostUrl, persistentConnection: true })
   await waitFor(() => owner('Persistent Alpha'), 'persistent mode enabled')
   await enable.close()
