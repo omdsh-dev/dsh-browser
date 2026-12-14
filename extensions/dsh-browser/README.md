@@ -53,6 +53,8 @@ For extension development, load `extensions/dsh-browser/dist/` from `chrome://ex
 
 See the root README for [installation, updates, startup, and uninstall](../../README.md#detailed-installation-and-usage).
 
+The side panel follows your system's light or dark appearance and updates when it changes.
+
 Open the sidebar to establish the default on-demand connection. An established connection can remain available after the sidebar closes; a disconnected connection needs the sidebar to reconnect.
 
 To use browser tools directly from DSH while the sidebar is closed, enable **Keep connected in the background** in the extension settings and save. The extension then connects at browser startup and recovers after service or worker restarts. When discovery finds no service, it retries after 30, 60, then 120 seconds. Both the extension and bridge service must support background connections; the settings page reports when the bridge needs an update.
