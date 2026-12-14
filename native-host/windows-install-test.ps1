@@ -31,7 +31,9 @@ if ($Action -eq 'install') {
   }
 } elseif ($Action -eq 'uninstall') {
   Set-ItemProperty -LiteralPath $keys[0] -Name '(Default)' -Value $foreign
-  & node (Join-Path $SourceRoot 'scripts\uninstall.mjs') --home (Join-Path $Directory 'home')
+  $engine = Join-Path $Directory 'uninstall.mjs'
+  Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts\uninstall.mjs') -Destination $engine
+  & node $engine --home (Join-Path $Directory 'home')
   if ($LASTEXITCODE -ne 0) { throw 'Uninstall failed' }
   if ((Get-Item -LiteralPath $keys[0]).GetValue('') -ne $foreign) { throw 'Another installation registration changed' }
   foreach ($key in $keys[1..3]) {

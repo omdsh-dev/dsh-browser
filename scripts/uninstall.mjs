@@ -191,8 +191,22 @@ async function removeBridge(plan, runtime) {
 
 function cleanup(plan) {
   if (plan.nativeManifest) {
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-      '-File', join(scriptRoot, 'scripts/unregister-native-host.ps1'), '-ManifestPath', plan.nativeManifest], { stdio: 'inherit' })
+    // 下载后独立运行的卸载模块也能完成注册表清理。
+    const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$expected = [System.IO.Path]::GetFullPath($env:DSH_BROWSER_NATIVE_MANIFEST)
+$roots = @('Microsoft\Edge', 'Google\Chrome', 'Chromium', 'Mozilla')
+foreach ($root in $roots) {
+  $keyPath = "HKCU:\Software\$root\NativeMessagingHosts\com.dsh.browser_host"
+  if (-not (Test-Path -LiteralPath $keyPath)) { continue }
+  $registered = (Get-Item -LiteralPath $keyPath).GetValue('')
+  if ($registered -and [System.IO.Path]::GetFullPath($registered) -eq $expected) {
+    Remove-Item -LiteralPath $keyPath
+  }
+}`
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      stdio: 'inherit', env: { ...process.env, DSH_BROWSER_NATIVE_MANIFEST: plan.nativeManifest },
+    })
   }
   for (const path of plan.targets) {
     const now = stat(path)
