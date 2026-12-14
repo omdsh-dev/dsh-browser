@@ -11,7 +11,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BRIDGE_SESSION_PURGE_METHOD, DEFAULT_SNAPSHOT_MAX_CHARS } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { BridgeCaps } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import type { BridgeState } from '../background/bridge.ts'
+import type { BridgeState, BridgeStopReason } from '../background/bridge.ts'
 import type { AffinityTab, TabAffinityDecision, TabAffinityState } from '../background/tab-affinity.ts'
 import { connectPanel, PanelRpcError, type BridgeInstance, type DevToolsStatus, type DiscoveryStatus, type PanelApi, type PanelSettings } from './api.ts'
 import { renderMarkdown } from './markdown.ts'
@@ -942,6 +942,7 @@ export function App(): React.JSX.Element {
       setSettings({
         bridgeUrl: raw?.bridgeUrl ?? '',
         token: raw?.token ?? '',
+        persistentConnection: raw?.persistentConnection === true,
         sharePageContent: raw?.sharePageContent ?? 'auto',
         unrestrictedBrowserAccess: raw?.unrestrictedBrowserAccess ?? false,
         allowDevTools: raw?.allowDevTools ?? false,
@@ -956,6 +957,7 @@ export function App(): React.JSX.Element {
   // Developer-tools state lives in the background: it owns the debugger
   // attachment and reports every change here.
   const [devToolsStatus, setDevToolsStatus] = useState<DevToolsStatus | null>(null)
+  const [connectionIssue, setConnectionIssue] = useState<BridgeStopReason | null>(null)
   useEffect(() => api.onDevToolsStatus(setDevToolsStatus), [api])
 
   // Discovery state reported by the background. 'not-found' is terminal for the
@@ -1002,7 +1004,8 @@ export function App(): React.JSX.Element {
   const [sessionEpoch, setSessionEpoch] = useState(0)
   const lastStateRef = useRef<BridgeState | null>(null)
   useEffect(() => {
-    const offStatus = api.onStatus((next, nextCaps, nextDiscovery, nextAddress) => {
+    const offStatus = api.onStatus((next, nextCaps, nextDiscovery, nextAddress, issue) => {
+      setConnectionIssue(issue ?? null)
       setState(next)
       setCaps(nextCaps)
       setDiscovery(nextDiscovery)
@@ -2431,7 +2434,8 @@ export function App(): React.JSX.Element {
 
   // 状态栏只显示连接状态；快照上限是技术细节，在设置页说明（见 hint）。
   // Discovery can end in a confirmed miss; that is more useful than "未连接".
-  const statusText = state === 'stopped' && discovery === 'not-found'
+  const statusText = connectionIssue !== null ? copy.connectionIssue[connectionIssue]
+    : state === 'stopped' && discovery === 'not-found'
     ? copy.statusNotFound
     : copy.status[state]
   const sessionMenuTitle = sessionTitle ?? copy.app.newSession
@@ -2619,6 +2623,29 @@ export function App(): React.JSX.Element {
               ? null
               : <small className="device-connected">{copy.settings.detectConnected(bridgeAddress)}</small>}
           </div>
+          <label className="setting-toggle">
+            <span className="setting-toggle-copy">
+              <strong>{copy.settings.persistentConnection}</strong>
+              <small>{copy.settings.persistentConnectionHelp}</small>
+            </span>
+            <input
+              className="setting-toggle-input"
+              type="checkbox"
+              checked={settings?.persistentConnection ?? false}
+              onChange={(event) => setSettings((current) => current === null
+                ? current : { ...current, persistentConnection: event.target.checked })}
+            />
+            <span className="setting-toggle-control" aria-hidden="true"><span /></span>
+          </label>
+          <div className="bridge-detection-actions">
+            <button type="button" className="secondary" onClick={() => {
+              void api.updateSettings({}, { reconnect: true }).then(undefined, (cause: unknown) => {
+                setError(cause instanceof Error ? cause.message : String(cause))
+              })
+            }}>{copy.settings.reconnect}</button>
+            <small>{copy.settings.reconnectHelp}</small>
+          </div>
+          {connectionIssue === null ? null : <small role="status">{copy.connectionIssue[connectionIssue]}</small>}
           <label>
             <span>Token</span>
             <small>{copy.settings.tokenHelp}</small>

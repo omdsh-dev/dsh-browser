@@ -3,9 +3,8 @@
  * RPC dispatch, per-connection event pump, and tool-call dispatch to the
  * connected browser extension.
  *
- * The route this server mounts (`/ext/bridge`) lives OUTSIDE the /api trust
- * fence (which only guards the client-connection routes), so the bridge brings
- * its own authentication: a bearer token presented in the `hello` frame within
+ * The dedicated loopback endpoint serves `/ext/bridge` with its own
+ * authentication: a bearer token presented in the `hello` frame within
  * HELLO_TIMEOUT_MS. Host calls terminate at the bridge-owned Host adapter.
  * Methods the /api carrier pins to loopback (`PRIVILEGED_METHODS`)
  * stay loopback-only here regardless of the token, defense in depth for
@@ -135,7 +134,10 @@ interface ReadyConnection {
   abort: AbortController
   pump: Promise<void>
   ping: NodeJS.Timeout
+  lastPongAt: number
 }
+
+const PONG_TIMEOUT_MS = 60_000
 
 function sendFrame(ws: WebSocket, frame: BridgeFrame): void {
   /* v8 ignore next -- teardown race: the socket can die between a pump's
@@ -176,10 +178,10 @@ export class BridgeServer {
    * @param socket - raw socket transferred by the HTTP server.
    * @param head - bytes already read after the upgrade headers.
    */
-  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, ifIdle = false): void {
     const remote = this.deps.remoteAddressOverride ?? req.socket.remoteAddress
     const origin = req.headers.origin
-    this.wss.handleUpgrade(req, socket, head, (ws) => { this.attach(ws, remote, origin) })
+    this.wss.handleUpgrade(req, socket, head, (ws) => { this.attach(ws, remote, origin, ifIdle) })
   }
 
   /**
@@ -294,7 +296,7 @@ export class BridgeServer {
     return isDevToolsCaps(this.current?.clientCaps.devTools)
   }
 
-  private attach(ws: WebSocket, remoteAddress: string | undefined, origin: string | undefined): void {
+  private attach(ws: WebSocket, remoteAddress: string | undefined, origin: string | undefined, ifIdle: boolean): void {
     let helloTimer: NodeJS.Timeout | undefined = setTimeout(() => {
       ws.close(4001, 'hello timeout')
     }, this.deps.helloTimeoutMs ?? HELLO_TIMEOUT_MS)
@@ -331,9 +333,15 @@ export class BridgeServer {
         }
         clearTimeout(helloTimer)
         helloTimer = undefined
+        // 检查与接管之间没有异步操作，多个申请只能有一个成功。
+        if (ifIdle && this.current !== null) {
+          ws.close(4003, 'bridge occupied')
+          return
+        }
         this.promote(ws, remoteAddress, frame.caps)
         return
       }
+      if (this.current?.ws !== ws) return
       this.handleReadyFrame(frame)
     }
     const onClose = (): void => {
@@ -356,7 +364,16 @@ export class BridgeServer {
   private promote(ws: WebSocket, remoteAddress: string | undefined, clientCaps: BridgeCaps): void {
     this.replaceConnection()
     const abort = new AbortController()
-    const ping = setInterval(() => { sendFrame(ws, { t: 'ping' }) }, this.deps.pingIntervalMs ?? PING_INTERVAL_MS)
+    const ping = setInterval(() => {
+      const connection = this.current
+      if (connection?.ws !== ws) return
+      // 失去响应的浏览器必须释放连接，后台申请者才能接入。
+      if (Date.now() - connection.lastPongAt >= PONG_TIMEOUT_MS) {
+        ws.terminate()
+        return
+      }
+      sendFrame(ws, { t: 'ping' })
+    }, this.deps.pingIntervalMs ?? PING_INTERVAL_MS)
     const pump = (async () => {
       try {
         for await (const frame of this.deps.api.events(abort.signal)) {
@@ -376,7 +393,7 @@ export class BridgeServer {
         }
       }
     })()
-    this.current = { ws, remoteAddress, clientCaps, abort, pump, ping }
+    this.current = { ws, remoteAddress, clientCaps, abort, pump, ping, lastPongAt: Date.now() }
     sendFrame(ws, { t: 'hello.ok', caps: this.deps.caps })
     // Notify only after the new connection owns the slot, so a listener reading
     // `devToolsSupported()` sees the capability that just arrived.
@@ -399,6 +416,8 @@ export class BridgeServer {
         this.settleTool(frame)
         break
       case 'pong':
+        if (this.current !== null) this.current.lastPongAt = Date.now()
+        break
       case 'hello':
       case 'hello.ok':
       case 'rpc.result':

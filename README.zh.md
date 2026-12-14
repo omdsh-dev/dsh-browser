@@ -11,7 +11,7 @@
 页面会转换为结构化文本和带编号的交互元素清单。工具通过编号或选择器定位元素；`browser_screenshot` 经批准后截取受控标签页的可视区域。宿主声明图片能力时，侧栏也可发送 PNG、JPEG、WebP 和 GIF 附件。
 
 > [!IMPORTANT]
-> 工作区固定使用 DSH 0.2.2-rc.5。
+> 工作区固定使用 DSH 0.3.0-rc.1。安装插件前，请将 DSH Desktop 或 CLI 宿主升级到此版本。
 
 ## 快速安装
 
@@ -70,7 +70,7 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 
 ## 详细安装与使用
 
-前置要求：Node.js `>=24.9.0`、Corepack/pnpm，以及 Chrome 125+ 或 Firefox 140+。Windows 还需要系统自带的 Windows PowerShell 5.1，或 PowerShell 7+。
+前置要求：Node.js `^24.22.3 || >=26.13.1`、Corepack/pnpm，以及 Chrome 125+ 或 Firefox 140+。Windows 还需要系统自带的 Windows PowerShell 5.1，或 PowerShell 7+。
 
 ### 安装或更新
 
@@ -126,10 +126,12 @@ cd ~/.dsh/dsh-browser && pnpm start
 使用源码 checkout 时，请在仓库根目录运行 `pnpm start`。受支持的精确公开版本为：
 
 ```sh
-npx @deepseek-ai/dsh@0.2.2-rc.5 web
+npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
 Chrome 本机使用无需配置；Firefox 需要填写上述本地桥 token。打开页面，点击 DeepSeek 鲸鱼图标，等待侧边栏显示**已连接**。已有 HTTP(S) 标签页会在第一次操作时自动加载。在浏览器受保护页面和扩展商店中，模型可以读取标签页元数据，并通过浏览器级能力导航到 HTTP(S)、后退、前进和刷新，但不能读取或操作受保护页面的 DOM。
+
+如果需要在侧边栏关闭时直接从 DSH 调用浏览器工具，请在扩展设置中开启**保持后台连接**并保存。后台连接会等待其他浏览器 Profile 释放连接；点击**重新连接**可以主动接管。详细行为见[连接说明](extensions/dsh-browser/README.zh.md#安装与使用)。
 
 ## 故障排查
 
@@ -138,7 +140,7 @@ Chrome 本机使用无需配置；Firefox 需要填写上述本地桥 token。�
 - 确认 DSH 正在运行。安装或更新后，重启 DSH 并重新打开侧栏。
 - 打开**设置 → 自动检测**，选择需要连接的 DSH 实例。
 - 使用 Firefox 时，在设置中填写 `~/.dsh/ext-bridge-token` 中的 token。
-- 连接远程 DSH 时，在设置中填写服务器地址和对应的桥接 token。
+- 连接远程 DSH 时，通过 SSH 将远程回环桥接端口转发到本机相同端口，然后在设置中填写本地转发地址和桥接 token。例如，将远程 `43189` 端口转发到本机 `43189`，使用 `ws://127.0.0.1:43189/ext/bridge`。
 
 ## 开发
 
@@ -170,6 +172,8 @@ pnpm --filter dsh-browser-extension run test
 `check:runtime` 检查实际解析的 DSH 依赖和锁文件；`test:smoke` 使用临时 DSH home 启动真实 web 宿主，验证桥接和重启后的会话读取，无需模型密钥。CI 在干净安装后运行这些检查。
 
 构建后运行 `pnpm test:browser`，需要已安装 Playwright Chromium，或通过 `CHROMIUM_PATH` 指定支持加载未打包扩展的 Chromium 可执行文件。测试会启动真实 DSH 和 Chromium，验证页面共享、开发者工具授权、输入、iframe 上传与定位，以及 CSS 修改。测试开启并确认跨站 iframe 的进程隔离，覆盖同源、跨源和嵌套 iframe 中的元素点击、输入与滚动。测试无需模型密钥，结果保存在 `.artifacts/browser-smoke/`。
+
+`pnpm test:connection` 使用真实 DSH 和两个独立的 Chromium Profile，验证后台启动、连接接管、后台进程终止、服务重启、审批通知和设置控件。它需要同样的 Chromium 环境，并要求本机发现端口没有被其他服务占用。结果保存在 `.artifacts/persistent-connection/`，CI 会在构建后运行这项检查。
 
 构建扩展后运行 `pnpm test:uninstall`。设置界面测试使用 `pnpm test:uninstall:ui`，需要 Playwright Chromium。
 

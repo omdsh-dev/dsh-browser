@@ -259,7 +259,13 @@ describe('background bridge lifecycle', () => {
     const reopened = panelPort()
     chromeMock.onConnect.emit(reopened.port)
     await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(2) })
-    expect(FakeWebSocket.instances[1]!.url).toBe('ws://127.0.0.1:3081/ext/bridge')
+    expect(fetchMock).toHaveBeenCalledWith(new URL('http://127.0.0.1:3081/ext/bridge-config'), expect.anything())
+    const reopenedSocket = FakeWebSocket.instances[1]!
+    expect(reopenedSocket.url).toBe('ws://127.0.0.1:3080/ext/bridge')
+    reopenedSocket.open()
+    await vi.waitFor(() => {
+      expect(reopenedSocket.sent).toContainEqual(expect.objectContaining({ t: 'hello', token: 'new-token' }))
+    })
   })
 
   it('acknowledges a policy setting only after persistence without restarting the bridge', async () => {
