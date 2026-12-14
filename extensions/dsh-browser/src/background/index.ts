@@ -2,9 +2,8 @@
  * Background service worker entry: owns the bridge connection, the gateway
  * RPC client, controlled-tab tool dispatch, and the panel port service.
  *
- * MV3 survival: after the user opens the panel, its port plus a half-minute
- * `alarms` keepalive re-arm the reconnect loop. Merely loading the extension
- * never probes or claims the single-connection bridge.
+ * 默认由侧栏启动连接；用户开启后台连接后，alarms 负责恢复连接。
+ * 自动后台连接只能接入空闲服务，主动接管由用户明确触发。
  *
  * Panel port protocol (chrome.runtime.connect, name "dsh-panel"):
  *   panel → bg: { type: 'rpc', id, method, payload }
@@ -49,7 +48,7 @@ import {
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import { BridgeClient, type BridgeState } from './bridge.ts'
+import { BridgeClient, type BridgeClaim, type BridgeState, type BridgeStopReason } from './bridge.ts'
 import { createRpc } from './rpc.ts'
 import { discoverInstances, planDiscovery, readBridgeConfig } from './discovery.ts'
 import { frameDocumentKey, listTabFrames } from './frames.ts'
@@ -102,6 +101,7 @@ import {
 export interface Settings {
   bridgeUrl: string
   token: string
+  persistentConnection: boolean
   sharePageContent: 'ask' | 'auto' | 'off'
   /** Allow every browser operation without an approval prompt. */
   unrestrictedBrowserAccess: boolean
@@ -125,6 +125,7 @@ const SETTINGS_DEFAULTS: Settings = {
   // 空地址 = 自动探测本机 dsh（零配置）；手动填地址时优先手动。
   bridgeUrl: '',
   token: '',
+  persistentConnection: false,
   sharePageContent: 'auto',
   unrestrictedBrowserAccess: false,
   allowDevTools: false,
@@ -213,7 +214,6 @@ async function discoverBridgeUrl(
 ): Promise<string | undefined> {
   await discoveryMemory
   if (!shouldContinue()) return undefined
-  const previousState = discoveryState
   discoveryLatch = 'running'
   discoveryState = 'running'
   broadcastStatus()
@@ -228,7 +228,6 @@ async function discoverBridgeUrl(
     // A pass that lost its lease (panel closed, newer settings) reports nothing
     // and leaves the confirmed state of the lease that replaced it untouched.
     if (!shouldContinue()) {
-      discoveryState = previousState
       return undefined
     }
     const first = instances[0]
@@ -243,14 +242,14 @@ async function discoverBridgeUrl(
     rememberBridgeUrl(first.wsUrl)
     return first.wsUrl
   } finally {
-    if (discoveryLatch === 'running') discoveryLatch = 'idle'
+    if (shouldContinue() && discoveryLatch === 'running') discoveryLatch = 'idle'
   }
 }
 
 /** Avoid opening a noisy loopback WebSocket until the local bridge responds. */
-async function probeBridge(url: string): Promise<boolean> {
+async function probeBridge(url: string, claim: BridgeClaim = 'replace'): Promise<boolean | 'upgrade-required'> {
   try {
-    if (!isLocalBridgeAddress(url)) return true
+    if (!isLocalBridgeAddress(url) && claim === 'replace') return true
     const target = new URL(url)
     target.protocol = target.protocol === 'wss:' ? 'https:' : 'http:'
     target.pathname = BRIDGE_CONFIG_PATH
@@ -258,7 +257,12 @@ async function probeBridge(url: string): Promise<boolean> {
     target.hash = ''
     const response = await fetch(target, { signal: AbortSignal.timeout(1_500) })
     if (!response.ok) return false
-    return parseBridgeConfigPayload(await response.json() as unknown) !== undefined
+    const payload: unknown = await response.json()
+    if (claim === 'if-idle'
+      && (typeof payload !== 'object' || payload === null || !('idleClaim' in payload) || payload.idleClaim !== true)) {
+      return 'upgrade-required'
+    }
+    return !isLocalBridgeAddress(url) || parseBridgeConfigPayload(payload) !== undefined
   } catch {
     return false
   }
@@ -272,6 +276,8 @@ type StoredTabAffinity =
   | { lost: true; sessionTabs?: Record<string, AffinityTab>; focusedSessionId?: string }
 
 let settings: Settings = { ...SETTINGS_DEFAULTS }
+let persistentConnectionActive = false
+let persistentConnectionRevision = 0
 let unrestrictedAccessActive = SETTINGS_DEFAULTS.unrestrictedBrowserAccess
 let unrestrictedAccessRevision = 0
 let unrestrictedRevocation: Promise<void> | undefined
@@ -283,6 +289,48 @@ const panelPorts = new Set<chrome.runtime.Port>()
 const BRIDGE_KEEPALIVE_ALARM = 'bridge-keepalive'
 /** Invalidates an asynchronous discovery attempt when its panel lease ends. */
 let bridgeStartRevision = 0
+const CONNECTION_MEMORY_KEY = 'dshBridgeConnectionMemory'
+const yieldedBridgeUrls = new Set<string>()
+let connectionIssue: BridgeStopReason | null = null
+let persistentRetryAt = 0
+let discoveryFailures = 0
+let connectionPersistence = Promise.resolve()
+let persistedConnectionMemory = ''
+const connectionMemoryReady = chrome.storage.local.get(CONNECTION_MEMORY_KEY).then((stored) => {
+  const memory = stored[CONNECTION_MEMORY_KEY] as {
+    yielded?: unknown; retryAt?: unknown; discoveryFailures?: unknown
+  } | undefined
+  if (Array.isArray(memory?.yielded)) {
+    for (const url of memory.yielded) if (typeof url === 'string') yieldedBridgeUrls.add(url)
+  }
+  if (typeof memory?.retryAt === 'number' && Number.isFinite(memory.retryAt)) persistentRetryAt = memory.retryAt
+  if (typeof memory?.discoveryFailures === 'number' && Number.isInteger(memory.discoveryFailures)) {
+    discoveryFailures = Math.max(0, Math.min(3, memory.discoveryFailures))
+  }
+  persistedConnectionMemory = JSON.stringify({ yielded: [...yieldedBridgeUrls], retryAt: persistentRetryAt, discoveryFailures })
+})
+
+function persistConnectionMemory(): Promise<void> {
+  const memory = { yielded: [...yieldedBridgeUrls], retryAt: persistentRetryAt, discoveryFailures }
+  const serialized = JSON.stringify(memory)
+  if (serialized === persistedConnectionMemory) return connectionPersistence
+  persistedConnectionMemory = serialized
+  connectionPersistence = connectionPersistence.then(() => chrome.storage.local.set({ [CONNECTION_MEMORY_KEY]: memory }))
+  return connectionPersistence
+}
+
+function hasConnectionLease(): boolean {
+  return persistentConnectionActive || panelPorts.size > 0
+}
+
+function deferPersistentRetry(discoveryFailed = false): void {
+  if (!persistentConnectionActive) return
+  if (discoveryFailed) discoveryFailures = Math.min(3, discoveryFailures + 1)
+  const delay = discoveryFailed ? 30_000 * 2 ** Math.max(0, discoveryFailures - 1) : 30_000
+  persistentRetryAt = Date.now() + delay
+  void persistConnectionMemory()
+  armBridgeKeepalive()
+}
 const interactionResponses = new InteractionResponseRouter()
 const transientEvents = new TransientEventCache()
 const tabAffinity = new TabAffinityController()
@@ -438,6 +486,8 @@ async function loadSettings(): Promise<Settings> {
 }
 
 async function persistSettings(next: Partial<Settings>): Promise<void> {
+  const changesPersistentConnection = typeof next.persistentConnection === 'boolean'
+  const connectionRevision = changesPersistentConnection ? ++persistentConnectionRevision : persistentConnectionRevision
   const changesUnrestrictedAccess = typeof next.unrestrictedBrowserAccess === 'boolean'
   const accessRevision = changesUnrestrictedAccess ? ++unrestrictedAccessRevision : unrestrictedAccessRevision
   const updated = normalizeSettings({ ...settings, ...next })
@@ -445,6 +495,7 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
   const changesDevTools = typeof next.allowDevTools === 'boolean'
   const revokesDevTools = changesDevTools && (settings.allowDevTools || sessionDevToolsGrant) && !updated.allowDevTools
   settings = updated
+  if (!updated.persistentConnection) persistentConnectionActive = false
   if (tabAffinity.setAlwaysStay(!updated.askOnTabSwitch)) broadcastTabAffinity()
   if (!updated.unrestrictedBrowserAccess) unrestrictedAccessActive = false
   if (revokesDevTools) sessionDevToolsGrant = false
@@ -469,6 +520,9 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
   })
   settingsPersistence = write.catch(() => {})
   await write
+  if (changesPersistentConnection && connectionRevision === persistentConnectionRevision) {
+    persistentConnectionActive = settings.persistentConnection && persisted.persistentConnection
+  }
   if (changesUnrestrictedAccess
     && accessRevision === unrestrictedAccessRevision
     && settings.unrestrictedBrowserAccess
@@ -504,6 +558,7 @@ function normalizeSettings(candidate: Settings): Settings {
   return {
     ...candidate,
     sharePageContent,
+    persistentConnection: candidate.persistentConnection === true,
     unrestrictedBrowserAccess: candidate.unrestrictedBrowserAccess === true,
     // A browser without a debugger API can never use the developer tools, so
     // the persisted choice is kept but the runtime path stays disabled.
@@ -525,6 +580,7 @@ watchUiLocalePreference()
 let settingsLoaded = false
 const settingsReady = loadSettings().then((loaded) => {
   settings = loaded
+  persistentConnectionActive = loaded.persistentConnection
   unrestrictedAccessActive = loaded.unrestrictedBrowserAccess
   tabAffinity.setAlwaysStay(!loaded.askOnTabSwitch)
   settingsLoaded = true
@@ -544,6 +600,7 @@ function statusPayload(): {
   state: BridgeState
   caps: BridgeCaps | null
   discovery: DiscoveryState
+  connectionIssue: BridgeStopReason | null
   address?: string
 } {
   return {
@@ -551,6 +608,7 @@ function statusPayload(): {
     state: bridge?.state ?? ('stopped' as BridgeState),
     caps,
     discovery: discoveryState,
+    connectionIssue,
     ...(connectedAddress === undefined ? {} : { address: connectedAddress }),
   }
 }
@@ -1652,16 +1710,21 @@ function cancelAllToolCalls(): void {
  * Order of preference: a filled-in address is tried first (it is the user's
  * choice), and only a *loopback* address that fails its pre-flight falls back
  * to one automatic discovery pass. With no address the pass runs directly.
- * Nothing retries once that pass finds nothing.
+ * 按需连接的探测失败会等待用户操作；后台连接由 alarm 按退避间隔重试。
  */
-async function startBridge(): Promise<void> {
-  if (panelPorts.size === 0) return
+async function startBridge(explicit = false): Promise<void> {
+  await Promise.all([settingsReady, discoveryMemory, connectionMemoryReady, connectionPersistence])
+  if (!hasConnectionLease()) return
+  if (!explicit && persistentConnectionActive && Date.now() < persistentRetryAt) return
+  if (!explicit && connectionIssue === 'authentication-failed') return
   // One automatic pass per lease: a second panel in another window joins it
   // instead of launching a competing scan. Checked before the revision bump so
   // a duplicate trigger cannot invalidate the pass it is deferring to.
-  if (discoveryLatch === 'running') return
+  if (discoveryLatch === 'running' && !explicit) return
   const revision = ++bridgeStartRevision
-  const lease = (): boolean => revision === bridgeStartRevision && panelPorts.size > 0
+  const lease = (): boolean => revision === bridgeStartRevision && hasConnectionLease()
+  if (explicit || persistentConnectionActive) discoveryLatch = 'idle'
+  connectionIssue = null
   let url = settings.bridgeUrl
   if (url !== '') {
     if (isLocalBridgeAddress(url) && !await probeBridge(url)) {
@@ -1683,6 +1746,7 @@ async function startBridge(): Promise<void> {
     rpc = null
     connectedAddress = undefined
     broadcastStatus()
+    deferPersistentRetry(true)
     return
   }
   // 手动填的地址常只有主机部分（如 ws://127.0.0.1:3080）；桥路径是协议
@@ -1695,6 +1759,16 @@ async function startBridge(): Promise<void> {
     // 非法 URL 原样交给 WebSocket 构造函数报错。
   }
   connectedAddress = url
+  const claim: BridgeClaim = explicit ? 'replace'
+    : persistentConnectionActive || yieldedBridgeUrls.has(url) ? 'if-idle' : 'replace'
+  const reconnectClaim: BridgeClaim = persistentConnectionActive ? 'if-idle' : claim
+  if (explicit) {
+    yieldedBridgeUrls.delete(url)
+    persistentRetryAt = 0
+    discoveryFailures = 0
+    await persistConnectionMemory()
+    if (!lease()) return
+  }
   if (bridge === null) {
     const client = new BridgeClient({
       onStateChange: (state) => {
@@ -1705,7 +1779,15 @@ async function startBridge(): Promise<void> {
         }
         broadcastStatus()
         if (state === 'stopped') refreshPanelResumeHints()
-        if (state === 'stopped' && panelPorts.size === 0) disarmBridgeKeepalive()
+        if (state === 'stopped' && !hasConnectionLease()) disarmBridgeKeepalive()
+      },
+      onStopped: (reason) => {
+        connectionIssue = reason
+        if (persistentConnectionActive && (reason === 'replaced' || reason === 'occupied') && connectedAddress !== undefined) {
+          yieldedBridgeUrls.add(connectedAddress)
+          void persistConnectionMemory()
+        }
+        if (reason !== 'authentication-failed') deferPersistentRetry()
       },
       onFrame: (frame) => {
         if (frame.t === 'event') {
@@ -1719,10 +1801,15 @@ async function startBridge(): Promise<void> {
       },
       onHelloOk: (negotiated) => {
         caps = negotiated
+        connectionIssue = null
+        persistentRetryAt = 0
+        discoveryFailures = 0
+        if (connectedAddress !== undefined) yieldedBridgeUrls.delete(connectedAddress)
+        void persistConnectionMemory()
         broadcastStatus()
         void pushBudgetToControlledTab(negotiated)
       },
-    }, probeBridge, () => panelPorts.size > 0, {
+    }, probeBridge, hasConnectionLease, {
       // Advertised as soon as the platform can serve it, so the host registers
       // the developer-tools group; the user's setting and per-call approval
       // still gate every one of those calls.
@@ -1731,7 +1818,7 @@ async function startBridge(): Promise<void> {
     bridge = client
     rpc = createRpc(client)
   }
-  bridge.start(url, settings.token)
+  bridge.start(url, settings.token, claim, reconnectClaim)
 }
 
 /**
@@ -1856,7 +1943,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (!panelPorts.has(port)) return
     // One automatic pass per panel lease: a confirmed miss stays terminal until
     // the lease ends or the user asks again (settings save / 自动检测).
-    if (discoveryLatch === 'not-found') return
+    if (discoveryLatch === 'not-found' && !persistentConnectionActive) return
     if (bridge === null || bridge.state === 'stopped') return startBridge()
   })
   try { port.postMessage(statusPayload()) } catch { /* port closed */ }
@@ -1921,21 +2008,29 @@ chrome.runtime.onConnect.addListener((port) => {
         break
       }
       case 'settings': {
-        const settingsMsg = message as { id?: unknown; settings: Partial<Settings> }
+        const settingsMsg = message as { id?: unknown; settings: Partial<Settings>; reconnect?: boolean }
         const requestId = typeof settingsMsg.id === 'string' ? settingsMsg.id : undefined
         void settingsReady.then(async () => {
           try {
-            const previousConnection = { bridgeUrl: settings.bridgeUrl, token: settings.token }
+            const previousConnection = { bridgeUrl: settings.bridgeUrl, token: settings.token, persistentConnection: persistentConnectionActive }
             await persistSettings(settingsMsg.settings)
             const connectionChanged = settings.bridgeUrl !== previousConnection.bridgeUrl
               || settings.token !== previousConnection.token
-            if (connectionChanged) {
+            const modeChanged = persistentConnectionActive !== previousConnection.persistentConnection
+            if (connectionChanged || modeChanged) {
               // An explicit address supersedes a confirmed miss from this lease.
               discoveryLatch = 'idle'
               persistDiscoveryLatch('idle')
+              connectionIssue = null
+              persistentRetryAt = 0
+              discoveryFailures = 0
+              await persistConnectionMemory()
             }
-            if (panelPorts.size > 0) {
-              if (connectionChanged) await startBridge()
+            if (hasConnectionLease()) {
+              armBridgeKeepalive()
+              if (connectionChanged || modeChanged || settingsMsg.reconnect === true) {
+                await startBridge(settingsMsg.reconnect === true)
+              }
               broadcastStatus()
             } else if (connectionChanged) {
               // The settings write outlived its originating panel. Do not keep a
@@ -1948,6 +2043,10 @@ chrome.runtime.onConnect.addListener((port) => {
               caps = null
               broadcastStatus()
               disarmBridgeKeepalive()
+            } else if (modeChanged) {
+              bridgeStartRevision += 1
+              bridge?.suspendReconnect()
+              if (bridge?.state !== 'connected') disarmBridgeKeepalive()
             }
             if (requestId !== undefined) {
               try { port.postMessage({ type: 'settings.result', id: requestId, ok: true }) } catch { /* port closed */ }
@@ -2167,7 +2266,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       case 'request-status':
         try {
-          port.postMessage({ type: 'status', state: bridge?.state ?? ('stopped' as BridgeState), caps })
+          port.postMessage(statusPayload())
           // A push on connect cannot reach a panel that has not subscribed yet,
           // so the status request is also the pull path for developer tools.
           postDevToolsState(port)
@@ -2210,17 +2309,21 @@ chrome.runtime.onConnect.addListener((port) => {
     if (panelPorts.size === 0) {
       sessionDevToolsGrant = false
       cancelDevToolsCalls()
-      bridgeStartRevision += 1
-      bridge?.suspendReconnect()
+      if (!persistentConnectionActive) {
+        bridgeStartRevision += 1
+        bridge?.suspendReconnect()
+      }
       sessionTrustedActionOrigins.clear()
       approvals.notifyPending()
       // A fresh panel lease re-runs the automatic pass, so a miss is not final
       // for the browser session — only for the lease it was observed in.
       activeScan?.controller.abort()
-      discoveryLatch = 'idle'
-      discoveryState = 'idle'
-      persistDiscoveryLatch('idle')
-      if (bridge?.state !== 'connected') disarmBridgeKeepalive()
+      if (!persistentConnectionActive) {
+        discoveryLatch = 'idle'
+        discoveryState = 'idle'
+        persistDiscoveryLatch('idle')
+        if (bridge?.state !== 'connected') disarmBridgeKeepalive()
+      }
     }
   })
 })
@@ -2344,19 +2447,19 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== BRIDGE_KEEPALIVE_ALARM) return
-  // A confirmed miss is terminal for this lease: do not re-probe in the
-  // background, and do not wake the worker for it either.
-  if (discoveryLatch === 'not-found') return
-  if (panelPorts.size === 0) {
-    if (bridge === null || bridge.state !== 'connected') disarmBridgeKeepalive()
-    return
-  }
-  // `stopped` is intentionally terminal until an explicit panel reopen or
-  // settings save. In particular, code 4000 means another browser owns the
-  // single bridge slot and the keepalive must not reclaim it.
-  if (bridge === null || bridge.state === 'reconnecting') {
-    void settingsReady.then(() => startBridge())
-  }
+  void settingsReady.then(() => {
+    if (persistentConnectionActive) {
+      if (bridge?.state !== 'connected' && bridge?.state !== 'connecting') return startBridge()
+      return
+    }
+    // 按需模式只在侧栏持有连接期间恢复，主动让出后等待用户操作。
+    if (discoveryLatch === 'not-found') return
+    if (panelPorts.size === 0) {
+      if (bridge === null || bridge.state !== 'connected') disarmBridgeKeepalive()
+      return
+    }
+    if (bridge === null || bridge.state === 'reconnecting') return startBridge()
+  })
 })
 
 // ---- Boot ----
@@ -2384,9 +2487,11 @@ if (import.meta.env.EXT_TARGET === 'firefox') {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
 }
 
-// Alarms survive some extension/service-worker restarts. Remove any stale
-// schedule left by an older eager-connection build; onConnect re-arms it.
-disarmBridgeKeepalive()
-
-// `settingsReady` intentionally has no bridge-start continuation: opening a
-// side panel is the first action allowed to claim the bridge connection.
+// 后台启动先读取用户设置；按需模式清除遗留的定时任务。
+export const backgroundConnectionReady = settingsReady.then(() => {
+  if (persistentConnectionActive) {
+    armBridgeKeepalive()
+    return startBridge()
+  }
+  if (panelPorts.size === 0) disarmBridgeKeepalive()
+})

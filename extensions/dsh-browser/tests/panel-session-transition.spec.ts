@@ -100,7 +100,7 @@ describe('panel session transitions', () => {
     let selected = { provider: 'provider', model: 'saved-model' }
     const host = createRemoteHostApi({
       invoke: async ({ method, args }) => {
-        if (method === 'modelCatalog') return {
+        if (method === 'catalog') return {
           default: { provider: 'provider', model: 'default-model' },
           routableProviders: ['provider'],
           groups: [{ id: 'provider', name: 'Provider', models: [

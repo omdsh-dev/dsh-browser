@@ -22,8 +22,12 @@ jobs:
           run_install: false
       - name: Install into a fresh store
         run: pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/dsh-pnpm-store"
+      - run: pnpm peers check
       - run: pnpm run check:runtime
       - run: pnpm run typecheck
       - run: pnpm run test
       - run: pnpm run build
       - run: pnpm run test:smoke
+      - name: Install Chromium for connection lifecycle checks
+        run: pnpm --filter @yuxianglin/dsh-bridge-browser exec playwright-core install --with-deps chromium
+      - run: pnpm run test:connection

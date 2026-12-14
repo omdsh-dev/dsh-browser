@@ -2,6 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const panelDisconnects: Array<() => void> = []
+
 function chromeEvent<T extends unknown[]>() {
   const listeners = new Set<(...args: T) => void>()
   return {
@@ -16,6 +18,7 @@ function panelPort() {
   const onDisconnect = chromeEvent<[]>()
   const postMessage = vi.fn()
   const port = { name: 'dsh-panel', postMessage, onMessage, onDisconnect } as unknown as chrome.runtime.Port
+  panelDisconnects.push(() => { onDisconnect.emit() })
   return { onDisconnect, onMessage, port, postMessage }
 }
 
@@ -132,7 +135,10 @@ function selectionMessages(postMessage: ReturnType<typeof vi.fn>): unknown[] {
     .map((message) => message.selection)
 }
 
-afterEach(() => {
+afterEach(async () => {
+  // 关闭面板租约并等待取消操作完成，然后释放 Chrome 环境。
+  for (const disconnect of panelDisconnects.splice(0)) disconnect()
+  await new Promise(resolve => { setTimeout(resolve, 0) })
   vi.resetModules()
   vi.unstubAllGlobals()
 })
