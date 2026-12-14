@@ -20,8 +20,8 @@ const cli = join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib
 const artifacts = join(root, '.artifacts/browser-smoke')
 await mkdir(artifacts, { recursive: true })
 const directory = await mkdtemp(join(artifacts, 'run-'))
-const runtimeTmp = join(directory, 'tmp')
-await mkdir(runtimeTmp)
+// Chromium 的 Unix socket 路径有长度限制，临时目录直接放在工作区的 .artifacts 下。
+const runtimeTmp = await mkdtemp(join(root, '.artifacts', 'c-'))
 const token = randomUUID()
 const env = { ...process.env, DSH_HOME: join(directory, 'home'), TMPDIR: runtimeTmp, DSH_TELEMETRY_DISABLED: '1' }
 delete env.DSH_EXT_TOKEN
