@@ -10,10 +10,10 @@
     "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
-    "build": "pnpm --filter @yuxianglin/dsh-bridge-browser run build && pnpm --filter dsh-browser-extension run build",
+    "build": "pnpm --filter @yuxianglin/dsh-bridge-browser run build && pnpm --filter @yuxianglin/dsh-browser-mcp run build && pnpm --filter dsh-browser-extension run build",
     "start": "dsh web",
-    "test": "pnpm --filter @yuxianglin/dsh-bridge-browser run test && pnpm --filter dsh-browser-extension run test",
-    "typecheck": "pnpm --filter @yuxianglin/dsh-bridge-browser run typecheck && pnpm --filter dsh-browser-extension run typecheck",
+    "test": "pnpm --filter @yuxianglin/dsh-bridge-browser run test && pnpm --filter @yuxianglin/dsh-browser-mcp run test && pnpm --filter dsh-browser-extension run test",
+    "typecheck": "pnpm --filter @yuxianglin/dsh-bridge-browser run typecheck && pnpm --filter @yuxianglin/dsh-browser-mcp run typecheck && pnpm --filter dsh-browser-extension run typecheck",
     "check:runtime": "node scripts/check-runtime.mjs",
     "test:smoke": "node scripts/smoke-runtime.mjs",
     "test:browser": "node scripts/smoke-browser.mjs",

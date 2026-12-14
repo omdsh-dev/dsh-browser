@@ -30,9 +30,11 @@ import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type { WebRoute, WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { BridgeServer } from './server.ts'
+import { BrowserGate } from './browser-gate.ts'
+import { createMcpHandler, MCP_PATH } from './mcp-route.ts'
 import { browserPrompt, installBrowserProjection } from './browser-projection.ts'
 import { BrowserContextInjector } from './browser-context.ts'
-import { createBrowserToolCall, registerBrowserTools } from './tools.ts'
+import { createBrowserToolCall, registerBrowserTools, type BrowserToolBridge } from './tools.ts'
 import { registerScreenshotTool } from './screenshot-tools.ts'
 import { registerBrowserDevTools } from './devtools-tools.ts'
 import { registerBrowserFeishuTools } from './feishu-tools.ts'
@@ -53,7 +55,7 @@ import { isLoopbackAddress } from './server.ts'
 import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace } from './session-workspace.ts'
 import { purgeSessionFiles, type SessionPurgeDeps } from './session-purge.ts'
-import { resolveToken } from './token.ts'
+import { resolveToken, verifyToken } from './token.ts'
 import { BRIDGE_UPDATE_CHECK_PATH, checkForUpdate } from './update-check.ts'
 import {
   createRemoteHostApi,
@@ -250,6 +252,7 @@ async function mountBridge(
     await purgeSessionFiles(deps, sessionId)
   }
 
+  let onExtensionLost = (): void => {}
   const server = new BridgeServer({
     token: tokenRes.token,
     api,
@@ -272,7 +275,15 @@ async function mountBridge(
         server.feishuSupported(),
       )
     },
+    onConnectionLost: () => { onExtensionLost() },
   })
+  const gate = new BrowserGate({
+    requestTool: (name, args, signal, timeoutMs, sessionId) =>
+      server.requestTool(name, args, signal, timeoutMs, sessionId),
+    hasConnection: () => server.hasConnection(),
+  }, { maxTimeoutMs: resolved.toolTimeoutMs })
+  onExtensionLost = () => { gate.onExtensionDisconnected() }
+  const toolBridge: BrowserToolBridge = gate
 
   // 异步 disposer：HMR/卸载时先等桥完全关闭（socket/泵/acceptor 静默）再继续。
   ctx.effect(() => () => server.close(), 'bridge-browser: bridge server')
@@ -291,16 +302,16 @@ async function mountBridge(
     pageContent = read
     devTools = debug
     feishu = feishuEnabled
-    disposers = registerBrowserTools(ctx, server, {
+    disposers = registerBrowserTools(ctx, toolBridge, {
       toolTimeoutMs: resolved.toolTimeoutMs,
       snapshotMaxChars: resolved.snapshotMaxChars,
       maxInteractiveItems: resolved.maxInteractiveItems,
       debuggerInput: debug,
       pageContent: read,
     })
-    if (read) disposers.set('browser_screenshot', registerScreenshotTool(ctx, server, resolved))
+    if (read) disposers.set('browser_screenshot', registerScreenshotTool(ctx, toolBridge, resolved))
     if (debug || feishuEnabled) {
-      const call = createBrowserToolCall(server, resolved.toolTimeoutMs)
+      const call = createBrowserToolCall(toolBridge, resolved.toolTimeoutMs)
       if (debug) {
         for (const [name, dispose] of registerBrowserDevTools(ctx, call, resolved)) disposers.set(name, dispose)
       }
@@ -356,6 +367,18 @@ async function mountBridge(
     },
   }
   ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: MCP_PATH,
+    auth: 'anonymous',
+    handler: createMcpHandler({
+      token: tokenRes.token,
+      gate,
+      toolTimeoutMs: resolved.toolTimeoutMs,
+      verifyToken,
+      isLoopback: isLoopbackAddress,
+    }),
+  } satisfies WebRoute), 'bridge-browser: /ext/mcp')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: BRIDGE_UPDATE_CHECK_PATH,
