@@ -156,7 +156,18 @@ try {
     const upstream = requestHttp({
       host: '127.0.0.1', port: hostPort, method: request.method, path: request.url,
       headers: { ...request.headers, host: `127.0.0.1:${hostPort}` },
-    }, forwarded => {
+    }, async forwarded => {
+      if (request.url === '/ext/bridge-config' && forwarded.statusCode === 200) {
+        const chunks = []
+        for await (const chunk of forwarded) chunks.push(chunk)
+        const advertised = JSON.parse(Buffer.concat(chunks).toString())
+        // 反向代理公布自己的入口，使发现请求和 WebSocket 都经过同一条连接路径。
+        advertised.wsUrl = config.wsUrl
+        const body = JSON.stringify(advertised)
+        response.writeHead(200, { ...forwarded.headers, 'content-length': Buffer.byteLength(body) })
+        response.end(body)
+        return
+      }
       response.writeHead(forwarded.statusCode, forwarded.headers)
       forwarded.pipe(response)
     })
@@ -490,6 +501,7 @@ try {
   await composer.fill('Keep this draft across reconnect.')
   await panel.evaluate(() => { messages.length = 0 })
   bridgeOnline = false
+  assert.ok(bridgeSockets.size > 0, 'The browser connection must pass through the transport proxy')
   for (const socket of bridgeSockets) socket.destroy()
   await waitFor(() => panel.evaluate(() => messages.some(message => (
     message.type === 'status' && message.state === 'reconnecting'

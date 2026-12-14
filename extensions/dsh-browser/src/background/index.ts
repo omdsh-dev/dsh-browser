@@ -2039,12 +2039,12 @@ chrome.runtime.onConnect.addListener((port) => {
               discoveryFailures = 0
               await persistConnectionMemory()
             }
+            if (modeChanged) {
+              bridge?.setReconnectClaim(persistentConnectionActive
+                || (connectedAddress !== undefined && yieldedBridgeUrls.has(connectedAddress)) ? 'if-idle' : 'replace')
+            }
             if (hasConnectionLease()) {
               armBridgeKeepalive()
-              if (modeChanged) {
-                bridge?.setReconnectClaim(persistentConnectionActive
-                  || (connectedAddress !== undefined && yieldedBridgeUrls.has(connectedAddress)) ? 'if-idle' : 'replace')
-              }
               if (connectionChanged || settingsMsg.reconnect === true || (modeChanged && bridge?.state !== 'connected')) {
                 await startBridge(settingsMsg.reconnect === true)
               }
