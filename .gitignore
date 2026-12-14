@@ -10,5 +10,8 @@ coverage/
 # Native messaging host: build output, install-rendered manifest, runtime state
 native-host/*.exe
 native-host/*.log
-native-host/host-lock.json
+native-host/host-state.json*
+native-host/host-operation.lock/
+native-host/node-path.txt
+native-host/dsh-home.txt
 native-host/com.dsh.browser_host.json

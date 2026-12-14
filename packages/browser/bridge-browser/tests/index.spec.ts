@@ -124,7 +124,7 @@ describe('apply', () => {
     const get = ctx.get.bind(ctx)
     vi.spyOn(ctx, 'get').mockImplementation((key) => key === 'typertGateway' ? gateway : get(key))
     const register = vi.spyOn(ctx.webServer, 'registerUpgrade')
-    await expect(apply(ctx, { token: 'fixed-token', ...VALID })).rejects.toThrow(/dsh 0\.2\.2-rc\.5.*wireStream unavailable/)
+    await expect(apply(ctx, { token: 'fixed-token', ...VALID })).rejects.toThrow(/dsh 0\.3\.0-rc\.1.*wireStream unavailable/)
     expect(register).not.toHaveBeenCalled()
   })
 
@@ -209,8 +209,9 @@ describe('apply', () => {
     await apply(ctx, { token: 'fixed-token', ...VALID, sessionWorkspacePath: '' })
     await vi.waitFor(() => { expect(beaconMock.start).toHaveBeenCalledOnce() })
     await Promise.resolve()
-    expect(typeof dispose).toBe('function')
-    await dispose?.()
+    const cleanup = await dispose
+    expect(typeof cleanup).toBe('function')
+    await cleanup?.()
 
     expect(close).toHaveBeenCalledOnce()
   })

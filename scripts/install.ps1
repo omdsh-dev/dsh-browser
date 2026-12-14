@@ -357,8 +357,7 @@ function Get-ExtensionId {
 }
 
 function Build-NativeHostShim {
-  <# Compile the stdio-relay exe next to host.mjs. Returns $false when no
-     C# compiler is available; the caller then continues without auto-start. #>
+  <# 编译 Windows 原生消息宿主。 #>
   param([Parameter(Mandatory = $true)][string]$NativeHostDir)
 
   $source = Join-Path $NativeHostDir 'DshNativeHost.cs'
@@ -381,16 +380,17 @@ function Build-NativeHostShim {
       $previousPreference = $ErrorActionPreference
       $ErrorActionPreference = 'Continue'
       try {
-        & $csc /nologo /target:winexe /out:DshNativeHost.exe DshNativeHost.cs 2>&1 | Out-Null
+        & $csc /nologo /target:exe /out:DshNativeHost.exe DshNativeHost.cs
       } finally {
         $ErrorActionPreference = $previousPreference
       }
-      if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $output -PathType Leaf)) { return $true }
+      if ($LASTEXITCODE -ne 0) { throw 'Native host compilation failed' }
+      return $true
     }
   } finally {
     Set-Location -LiteralPath $previousLocation
   }
-  return $false
+  throw 'The .NET Framework C# compiler is unavailable'
 }
 
 function Install-NativeMessagingHost {
@@ -398,31 +398,35 @@ function Install-NativeMessagingHost {
      (and Firefox, which reads the same manifest via a different key). #>
   param(
     [Parameter(Mandatory = $true)][string]$Root,
-    [Parameter(Mandatory = $true)][string]$ExtensionDir
+    [Parameter(Mandatory = $true)][string]$ExtensionDir,
+    [Parameter(Mandatory = $true)][string]$DshHome
   )
 
   $nativeHostDir = Join-Path $Root 'native-host'
   $template = Join-Path $nativeHostDir 'com.dsh.browser_host.json.template'
-  if (-not (Test-Path -LiteralPath $template -PathType Leaf)) { return $false }
-  if (-not (Build-NativeHostShim -NativeHostDir $nativeHostDir)) { return $false }
+  if (-not (Test-Path -LiteralPath $template -PathType Leaf)) { throw 'Native host manifest template is missing' }
+  Build-NativeHostShim -NativeHostDir $nativeHostDir | Out-Null
 
   $extensionId = Get-ExtensionId -ExtensionDir $ExtensionDir
   $firefoxManifest = Join-Path $ExtensionDir 'manifest.firefox.json'
   $firefoxId = 'dsh-browser@lum1104.github.io'
   if (Test-Path -LiteralPath $firefoxManifest -PathType Leaf) {
-    try {
-      $geckoId = (Get-Content -LiteralPath $firefoxManifest -Raw -Encoding UTF8 | ConvertFrom-Json).browser_specific_settings.gecko.id
-      if ($geckoId) { $firefoxId = $geckoId }
-    } catch { }
+    $geckoId = (Get-Content -LiteralPath $firefoxManifest -Raw -Encoding UTF8 | ConvertFrom-Json).browser_specific_settings.gecko.id
+    if ($geckoId) { $firefoxId = $geckoId }
   }
 
   $hostExe = Join-Path $nativeHostDir 'DshNativeHost.exe'
-  $manifest = Get-Content -LiteralPath $template -Raw -Encoding UTF8
-  $manifest = $manifest.Replace('{{HOST_EXE_PATH}}', $hostExe.Replace('\', '\\'))
-  $manifest = $manifest.Replace('{{EXTENSION_ID}}', $extensionId)
-  $manifest = $manifest.Replace('{{FIREFOX_EXTENSION_ID}}', $firefoxId)
+  $manifest = Get-Content -LiteralPath $template -Raw -Encoding UTF8 | ConvertFrom-Json
+  $manifest.path = $hostExe
+  $manifest.allowed_origins = @("chrome-extension://$extensionId/")
+  $manifest.allowed_extensions = @($firefoxId)
   $manifestPath = Join-Path $nativeHostDir 'com.dsh.browser_host.json'
-  [System.IO.File]::WriteAllText($manifestPath, $manifest, (New-Object System.Text.UTF8Encoding $false))
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+  [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 5), $utf8)
+  $nodePath = & node -p 'process.execPath'
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the installed Node executable' }
+  [System.IO.File]::WriteAllText((Join-Path $nativeHostDir 'node-path.txt'), $nodePath, $utf8)
+  [System.IO.File]::WriteAllText((Join-Path $nativeHostDir 'dsh-home.txt'), $DshHome, $utf8)
 
   # Firefox uses allowed_extensions; every Chromium browser uses
   # allowed_origins. Each browser reads the manifest through its own key.
@@ -433,15 +437,10 @@ function Install-NativeMessagingHost {
     'HKCU:\Software\Mozilla\NativeMessagingHosts'
   )
   foreach ($rootPath in $registryRoots) {
-    try {
-      if (-not (Test-Path -LiteralPath $rootPath)) { New-Item -Path $rootPath -Force | Out-Null }
-      $keyPath = Join-Path $rootPath $NativeHostName
-      New-Item -Path $keyPath -Force | Out-Null
-      Set-ItemProperty -Path $keyPath -Name '(Default)' -Value $manifestPath
-    } catch {
-      # A denied key only disables auto-start for that browser; the extension
-      # still works with the manual start flow.
-    }
+    if (-not (Test-Path -LiteralPath $rootPath)) { New-Item -Path $rootPath -Force | Out-Null }
+    $keyPath = Join-Path $rootPath $NativeHostName
+    New-Item -Path $keyPath -Force | Out-Null
+    Set-ItemProperty -Path $keyPath -Name '(Default)' -Value $manifestPath
   }
   return $true
 }
@@ -519,8 +518,9 @@ Assert-Command 'pnpm' "未找到 pnpm；请先启用 Corepack 或安装 pnpm。"
 Assert-Command 'node' "未找到 Node.js；请先安装受支持的 Node.js 版本。" "Node.js was not found; install a supported Node.js version first."
 $NodeVersion = & node -p 'process.versions.node'
 if ($LASTEXITCODE -ne 0) { Stop-Install "无法读取 Node.js 版本。" "Failed to read the Node.js version." }
-if ([version]$NodeVersion -lt [version]'24.9.0') {
-  Stop-Install "需要 Node.js 24.9.0 或更新版本。" "Node.js 24.9.0 or newer is required."
+$ParsedNodeVersion = [version]$NodeVersion
+if (-not (($ParsedNodeVersion.Major -eq 24 -and $ParsedNodeVersion -ge [version]'24.22.3') -or $ParsedNodeVersion -ge [version]'26.13.1')) {
+  Stop-Install "需要 Node.js ^24.22.3 或 >=26.13.1。" "Node.js ^24.22.3 or >=26.13.1 is required."
 }
 
 Write-Step 1 "构建浏览器桥" "Build the browser bridge"
@@ -595,11 +595,9 @@ $InstallMode = if (Test-Path -LiteralPath (Join-Path $Root '.managed-by-install-
 if ($LASTEXITCODE -ne 0) { Stop-Install '写入安装信息失败。' 'Writing install metadata failed.' }
 
 Write-Step 5 "安装原生消息宿主" "Install the native messaging host"
-if (Install-NativeMessagingHost -Root $Root -ExtensionDir $DistDir) {
+if (Install-NativeMessagingHost -Root $Root -ExtensionDir $DistDir -DshHome $DshHomeDir) {
   # Single quotes are required: PowerShell treats “ ” as string delimiters.
   Write-Pair '已注册“启动/停止 dsh 服务”右键菜单所需的消息宿主。' 'Registered the native host behind the start/stop dsh service toolbar menu.'
-} else {
-  Write-Pair "未能编译原生消息宿主，自动启动功能暂不可用（其余功能不受影响）。" "The native messaging host could not be built; auto-start is unavailable (everything else still works)."
 }
 
 $ClipboardReady = Set-ClipboardText $DistDir
@@ -651,6 +649,6 @@ Write-Pair "• 扩展会自动发现本机 dsh，无需填写地址或 token" "
 $QuotedRoot = "'" + $Root.Replace("'", "''") + "'"
 Write-Host ("• 启动固定版本：cd {0}; pnpm start" -f $QuotedRoot)
 Write-Host ("   Start the pinned version: cd {0}; pnpm start" -f $QuotedRoot)
-Write-Pair "• 或直接启动固定版本：npx @deepseek-ai/dsh@0.2.2-rc.5 web" "Or start the pinned version directly: npx @deepseek-ai/dsh@0.2.2-rc.5 web"
+Write-Pair "• 或直接启动固定版本：npx @deepseek-ai/dsh@0.3.0-rc.1 web" "Or start the pinned version directly: npx @deepseek-ai/dsh@0.3.0-rc.1 web"
 Write-Host ''
 Write-Pair "如果用得顺手，欢迎在 GitHub 点个 Star 支持我们：https://github.com/Lum1104/dsh-browser" "If dsh-browser is useful to you, we'd appreciate a Star on GitHub: https://github.com/Lum1104/dsh-browser"

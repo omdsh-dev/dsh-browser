@@ -1,179 +1,148 @@
-#!/usr/bin/env node
-/**
- * Native messaging host for the dsh browser extension.
- *
- * The side panel cannot spawn processes itself, so it asks this host to make
- * sure the local dsh web server is running. The host answers as soon as it has
- * spawned the server (it does not wait for the port to bind) and the extension
- * keeps retrying discovery while the server boots.
- *
- * Windows: Chromium can only launch an .exe, so DshNativeHost.exe relays its
- * stdio to this file. macOS/Linux can execute this file directly (shebang).
- *
- * Protocol: 4-byte little-endian length + UTF-8 JSON, in both directions.
- */
 import { spawn } from 'node:child_process'
-import fs from 'node:fs'
-import http from 'node:http'
+import { once } from 'node:events'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import lockfile from 'proper-lockfile'
+import psList from 'ps-list'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const ROOT = path.resolve(HERE, '..')
-/** The dsh CLI this checkout pins; the server is started from it directly so
- * no shell wrapper sits between the browser and the host. */
-const DSH_BIN = path.join(ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
-const BEACON_PORT = 43189
-const BEACON_PATH = '/ext/bridge-config'
-/** Remembers a spawn whose beacon has not answered yet, so a second
- * "start" request within the boot window does not spawn a duplicate. */
-const LOCK_PATH = path.join(HERE, 'host-lock.json')
-/** A lock older than this is stale even if its pid still happens to exist. */
-const LOCK_MAX_AGE_MS = 10 * 60_000
-/** Append-only log for spawn failures; useful when auto-start misbehaves. */
-const LAUNCH_LOG = path.join(HERE, 'host-launch.log')
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(here, '..')
+const configPath = path.join(here, 'dsh-home.txt')
 
-function readFrame() {
-  return new Promise((resolve) => {
-    let buffer = Buffer.alloc(0)
-    process.stdin.on('data', (chunk) => {
-      buffer = Buffer.concat([buffer, chunk])
-      if (buffer.length < 4) return
-      const length = buffer.readUInt32LE(0)
-      if (buffer.length < 4 + length) return
-      const body = buffer.subarray(4, 4 + length).toString('utf8')
-      try {
-        resolve(JSON.parse(body))
-      } catch {
-        resolve(undefined)
-      }
-    })
-    process.stdin.on('end', () => resolve(undefined))
-  })
+function configUrl(address) {
+  const url = new URL(address)
+  if (!['ws:', 'http:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    || url.username || url.password) throw new Error('A local bridge address is required')
+  url.protocol = 'http:'
+  url.hostname = '127.0.0.1'
+  url.pathname = '/ext/bridge-config'
+  url.search = ''
+  url.hash = ''
+  return url.href
 }
 
-function writeFrame(message) {
-  const body = Buffer.from(JSON.stringify(message), 'utf8')
-  const header = Buffer.alloc(4)
-  header.writeUInt32LE(body.length, 0)
-  let exited = false
-  const exit = () => { if (!exited) { exited = true; process.exit(0) } }
-  // Exit from the write callback so a small reply is never cut off; the timer
-  // is a backstop for streams that never report completion.
-  process.stdout.write(Buffer.concat([header, body]), exit)
-  setTimeout(exit, 1_000)
+async function beacon(address) {
+  const response = await fetch(configUrl(address), { signal: AbortSignal.timeout(1500), redirect: 'error' })
+  if (!response.ok) throw new Error(`Bridge discovery failed: HTTP ${response.status}`)
+  const result = await response.json()
+  if (!Number.isSafeInteger(result.pid) || result.pid <= 0 || typeof result.startedAt !== 'string'
+    || !result.startedAt || typeof result.wsUrl !== 'string') throw new Error('Invalid bridge identity')
+  configUrl(result.wsUrl)
+  return { pid: result.pid, startedAt: result.startedAt, wsUrl: result.wsUrl }
 }
 
-/** Query the loopback discovery beacon; undefined when no host answers. */
-function beacon() {
-  return new Promise((resolve) => {
-    const request = http.get({
-      host: '127.0.0.1',
-      port: BEACON_PORT,
-      path: BEACON_PATH,
-      headers: { host: `127.0.0.1:${BEACON_PORT}` },
-      timeout: 1500,
-    }, (response) => {
-      let body = ''
-      response.setEncoding('utf8')
-      response.on('data', (chunk) => { body += chunk })
-      response.on('end', () => {
-        if (response.statusCode !== 200) return resolve(undefined)
-        try {
-          resolve(JSON.parse(body))
-        } catch {
-          resolve(undefined)
-        }
-      })
-    })
-    request.on('timeout', () => { request.destroy(); resolve(undefined) })
-    request.on('error', () => resolve(undefined))
-  })
+function sameInstance(left, right) {
+  return left.pid === right.pid && left.startedAt === right.startedAt && left.wsUrl === right.wsUrl
 }
 
-/** The lock's pid when it is fresh and that process is alive; otherwise undefined. */
-function liveLockPid() {
+async function saveState(file, value) {
+  const temporary = `${file}.${process.pid}`
+  await writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
+  await rename(temporary, file)
+}
+
+/** 只操作此安装启动并记录身份的服务；请求之间由文件锁串行执行。 */
+export async function handleCommand(message, options = {}) {
+  if (!message || !['ensure-host', 'stop-host', 'status'].includes(message.type)) throw new Error('Unknown native command')
+  const directory = options.stateDir ?? here
+  const sourceRoot = options.root ?? root
+  const home = options.home ?? (existsSync(configPath) ? readFileSync(configPath, 'utf8').trim() : process.env.DSH_HOME ?? path.join(homedir(), '.dsh'))
+  if (message.bridgeUrl !== undefined) configUrl(message.bridgeUrl)
+  await mkdir(directory, { recursive: true })
+  const release = await lockfile.lock(directory, { lockfilePath: path.join(directory, 'host-operation.lock'), retries: 0 })
+  const statePath = path.join(directory, 'host-state.json')
   try {
-    const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-    if (typeof lock?.pid !== 'number' || typeof lock?.at !== 'number') return undefined
-    if (Date.now() - lock.at > LOCK_MAX_AGE_MS) return undefined
-    process.kill(lock.pid, 0)
-    return lock.pid
-  } catch {
-    return undefined
-  }
-}
-
-/** Persist the pid of a server we just spawned (best effort). */
-function writeLock(pid) {
-  try {
-    fs.writeFileSync(LOCK_PATH, JSON.stringify({ pid, at: Date.now() }), 'utf8')
-  } catch {
-    /* diagnostics only */
-  }
-}
-
-/** Drop the lock (best effort). */
-function clearLock() {
-  try { fs.rmSync(LOCK_PATH, { force: true }) } catch { /* best effort */ }
-}
-
-/**
- * Start the pinned dsh web server detached from this (short-lived) process.
- * @returns the child pid, or undefined when the spawn failed.
- */
-function launch() {
-  const fd = fs.openSync(LAUNCH_LOG, 'a')
-  fs.writeSync(fd, `\n=== ${new Date().toISOString()} launch ${DSH_BIN}\n`)
-  try {
-    const child = spawn(process.execPath, [DSH_BIN, 'web', '--port', '0', '--no-open'], {
-      cwd: ROOT,
-      detached: true,
-      stdio: ['ignore', fd, fd],
-      windowsHide: true,
-      env: process.env,
-    })
-    child.unref()
-    if (typeof child.pid === 'number') writeLock(child.pid)
-    return typeof child.pid === 'number' ? child.pid : undefined
-  } catch (error) {
-    fs.writeSync(fd, `launch error: ${String(error)}\n`)
-    return undefined
-  } finally {
-    try { fs.closeSync(fd) } catch { /* best effort */ }
-  }
-}
-
-const message = await readFrame()
-const command = typeof message?.type === 'string' ? message.type : 'ensure-host'
-const running = await beacon()
-const lockedPid = liveLockPid()
-
-if (command === 'status') {
-  writeFrame({ ok: true, running: running !== undefined, beacon: running, booting: running === undefined && lockedPid !== undefined })
-} else if (command === 'stop-host') {
-  // The beacon advertises the host's pid; a host that is still booting has no
-  // beacon yet, so fall back to the lock written at spawn time.
-  const pid = typeof running?.pid === 'number' ? running.pid : (lockedPid ?? undefined)
-  let stopped = false
-  if (pid !== undefined) {
-    try {
-      process.kill(pid)
-      stopped = true
-    } catch {
-      stopped = false
+    let state = existsSync(statePath) ? JSON.parse(await readFile(statePath, 'utf8')) : undefined
+    if (state && !(await psList()).some(entry => entry.pid === state.pid)) {
+      await rm(statePath)
+      state = undefined
     }
+    if (message.type === 'stop-host') {
+      if (!message.bridgeUrl) throw new Error('Select the connected local service before stopping it')
+      if (!state?.beacon) throw new Error('This service was not started by the native host')
+      const selected = await beacon(message.bridgeUrl)
+      if (!sameInstance(selected, state.beacon)) throw new Error('The selected service does not match the managed instance')
+      process.kill(selected.pid)
+      const deadline = Date.now() + 5000
+      while ((await psList()).some(entry => entry.pid === selected.pid)) {
+        if (Date.now() >= deadline) throw new Error('The service has not exited after the stop request')
+        await delay(100)
+      }
+      await rm(statePath)
+      return { ok: true, stopped: true, pid: selected.pid }
+    }
+    if (state) {
+      // 信标验证失败时报告错误，不根据可能复用的 PID 停止进程或启动第二个实例。
+      if (!state.beacon) throw new Error('The previous launch did not record a ready instance; inspect host-launch.log')
+      const current = await beacon(state.beacon.wsUrl)
+      if (!sameInstance(current, state.beacon)) throw new Error('Managed instance identity changed')
+      if (message.bridgeUrl && !sameInstance(await beacon(message.bridgeUrl), current)) throw new Error('Another service is selected')
+      return { ok: true, running: true, beacon: current }
+    }
+    if (message.type === 'status') return { ok: true, running: false }
+    if (message.bridgeUrl) return { ok: true, running: true, beacon: await beacon(message.bridgeUrl) }
+
+    const logPath = path.join(directory, 'host-launch.log')
+    const log = await open(logPath, 'w', 0o600)
+    const child = spawn(process.execPath, [path.join(sourceRoot, 'node_modules/@deepseek-ai/dsh/lib/bin.js'), 'web', '--port', '0', '--no-open'], {
+      cwd: sourceRoot, detached: true, stdio: ['ignore', log.fd, log.fd], windowsHide: true,
+      env: { ...process.env, DSH_HOME: home },
+    })
+    await once(child, 'spawn')
+    await log.close()
+    await saveState(statePath, { pid: child.pid })
+    let ready
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        await rm(statePath)
+        throw new Error(`DSH exited during startup; inspect ${logPath}`)
+      }
+      const address = (await readFile(logPath, 'utf8')).match(/dsh web: (http:\/\/127\.0\.0\.1:\d+)/)?.[1]
+      if (address) { ready = await beacon(address); break }
+      await delay(100)
+    }
+    if (!ready || ready.pid !== child.pid) {
+      child.kill()
+      await once(child, 'exit')
+      await rm(statePath)
+      throw new Error(`DSH did not advertise its own bridge; inspect ${logPath}`)
+    }
+    await saveState(statePath, { pid: child.pid, beacon: ready })
+    child.unref()
+    return { ok: true, running: true, spawned: true, beacon: ready }
+  } finally {
+    await release()
   }
-  clearLock()
-  writeFrame({ ok: true, running: running !== undefined, stopped, ...(pid === undefined ? {} : { pid }) })
-} else if (running !== undefined) {
-  writeFrame({ ok: true, running: true, spawned: false, beacon: running })
-} else if (lockedPid !== undefined) {
-  // A previous request already spawned a server that has not bound its beacon
-  // yet; do not spawn a second one.
-  writeFrame({ ok: true, running: false, spawned: false, booting: true, pid: lockedPid })
-} else {
-  clearLock()
-  const pid = launch()
-  writeFrame({ ok: pid !== undefined, running: false, spawned: pid !== undefined, ...(pid === undefined ? {} : { pid }) })
+}
+
+export async function readFrame(input) {
+  let buffer = Buffer.alloc(0)
+  for await (const chunk of input) {
+    buffer = Buffer.concat([buffer, chunk])
+    if (buffer.length < 4) continue
+    const length = buffer.readUInt32LE(0)
+    if (length === 0 || length > 1024 * 1024) throw new Error('Invalid native message length')
+    if (buffer.length >= length + 4) return JSON.parse(buffer.subarray(4, length + 4).toString('utf8'))
+  }
+  throw new Error('Incomplete native message')
+}
+
+export function encodeFrame(message) {
+  const body = Buffer.from(JSON.stringify(message))
+  const header = Buffer.alloc(4)
+  header.writeUInt32LE(body.length)
+  return Buffer.concat([header, body])
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  const result = await readFrame(process.stdin).then(message => handleCommand(message)).then(
+    value => value,
+    error => ({ ok: false, error: error.message }),
+  )
+  process.stdout.write(encodeFrame(result), () => process.exit(result.ok ? 0 : 1))
 }

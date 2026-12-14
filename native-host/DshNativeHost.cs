@@ -25,9 +25,9 @@ internal static class Program
         var script = Path.Combine(dir, "host.mjs");
         var log = Path.Combine(dir, "host.log");
 
-        var nodeExe = "node.exe";
-        var explicitNode = @"D:\nodejs\node.exe";
-        if (File.Exists(explicitNode)) nodeExe = explicitNode;
+        var nodeExe = File.ReadAllText(Path.Combine(dir, "node-path.txt")).Trim();
+        if (!Path.IsPathRooted(nodeExe) || !File.Exists(nodeExe))
+            throw new FileNotFoundException("The installed Node executable is unavailable", nodeExe);
 
         var psi = new ProcessStartInfo
         {
@@ -107,6 +107,6 @@ internal static class Program
         }
 
         child.WaitForExit();
-        return 0;
+        return child.ExitCode;
     }
 }

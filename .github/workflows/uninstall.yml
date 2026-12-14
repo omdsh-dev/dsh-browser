@@ -29,3 +29,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter dsh-browser-extension build
       - run: pnpm test:uninstall
+      - run: pnpm --filter @yuxianglin/dsh-bridge-browser build
+      - run: pnpm test:native

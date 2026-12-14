@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import {
   lstatSync, readFileSync, readdirSync, realpathSync, rmSync,
 } from 'node:fs'
@@ -113,12 +114,20 @@ function inspect(home) {
   regular(token, 'file')
   // 其他 profile 仍引用桥插件时，保留共享联接、源码与 token。
   const targets = [extension]
+  let nativeManifest
+  if (process.platform === 'win32' && info?.sourceRoot) {
+    const nativeDir = join(absolute(info.sourceRoot), 'native-host')
+    const nativeHome = join(nativeDir, 'dsh-home.txt')
+    if (regular(nativeHome, 'file') && samePath(absolute(readFileSync(nativeHome, 'utf8').trim()), home)) {
+      nativeManifest = join(nativeDir, 'com.dsh.browser_host.json')
+    }
+  }
   if (otherProfiles.length === 0) {
     targets.push(sourceLink, token)
     if (ownedManaged) targets.push(managed)
   }
   return {
-    home, managed, info, web, targets,
+    home, managed, info, web, targets, nativeManifest,
   }
 }
 
@@ -146,6 +155,7 @@ async function loadRuntime(plan, runtimeRoot) {
 
 function describe(plan) {
   pair(`卸载目标：${plan.home}`, `Uninstall target: ${plan.home}`)
+  if (plan.nativeManifest) pair(`取消原生宿主注册：${plan.nativeManifest}`, `Unregister native host: ${plan.nativeManifest}`)
   pair(`移除 web profile 桥插件：${plan.web?.references.join(', ') || '已移除'}`,
     `Remove web profile bridges: ${plan.web?.references.join(', ') || 'already removed'}`)
   for (const path of plan.targets) {
@@ -180,6 +190,10 @@ async function removeBridge(plan, runtime) {
 }
 
 function cleanup(plan) {
+  if (plan.nativeManifest) {
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', join(scriptRoot, 'scripts/unregister-native-host.ps1'), '-ManifestPath', plan.nativeManifest], { stdio: 'inherit' })
+  }
   for (const path of plan.targets) {
     const now = stat(path)
     if (!now) continue

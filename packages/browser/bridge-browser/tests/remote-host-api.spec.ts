@@ -79,7 +79,7 @@ describe('dsh 0.2 Remote Host adapter', () => {
     const deploymentDefault = { provider: 'default-provider', model: 'default-model' }
     const { api, invoke } = harness({
       invoke: async ({ method }) => {
-        if (method === 'modelCatalog') return {
+        if (method === 'catalog') return {
           default: deploymentDefault, routableProviders: ['default-provider', 'session-provider'], groups: [], failures: [],
         }
         if (method === 'projections') return { asOfSeq: 7, values: { modelSelection: { next } } }
@@ -96,7 +96,7 @@ describe('dsh 0.2 Remote Host adapter', () => {
 
   it('returns projection failures instead of presenting the deployment default as current', async () => {
     const { api } = harness({ invoke: async ({ method }) => {
-      if (method === 'modelCatalog') return { default: { provider: 'p', model: 'default' } }
+      if (method === 'catalog') return { default: { provider: 'p', model: 'default' } }
       throw new Error('projection unavailable')
     } })
     await expect(api.call(call('session.models', { sessionId: 'session-1' }))).resolves.toMatchObject({
@@ -184,7 +184,7 @@ describe('dsh 0.2 Remote Host adapter', () => {
       invoke: async ({ namespace, method }) => {
         if (`${namespace}/${method}` === 'credentials/describe') return { TOKEN: { configured: true } }
         if (`${namespace}/${method}` === 'llm/discoverModels') return [{ id: 'deepseek-chat' }]
-        if (`${namespace}/${method}` === 'session/modelCatalog') {
+        if (`${namespace}/${method}` === 'models/catalog') {
           return {
             default: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
             routableProviders: ['deepseek-official'],
@@ -232,8 +232,8 @@ describe('dsh 0.2 Remote Host adapter', () => {
       args: { request: { requestId: 'prompt-id', sessionId: 'session-1', mode: 'queue', content: [] } },
     }))
     expect(invoke).toHaveBeenNthCalledWith(3, expect.objectContaining({
-      namespace: 'session',
-      method: 'modelCatalog',
+      namespace: 'models',
+      method: 'catalog',
       args: {},
     }))
     expect(invoke).toHaveBeenNthCalledWith(4, expect.objectContaining({

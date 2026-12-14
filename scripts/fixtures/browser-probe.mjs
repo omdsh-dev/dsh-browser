@@ -14,7 +14,7 @@ export async function apply(ctx, config) {
     assert.equal(request.headers.authorization, `Bearer ${config.token}`)
     response.setHeader('content-type', 'application/json')
     if (request.method === 'GET') {
-      response.end(JSON.stringify(ctx.tools.schemas().map(tool => tool.name)))
+      response.end(JSON.stringify(ctx.tools.getAll().map(tool => tool.name)))
       return
     }
     assert.equal(request.method, 'POST')
