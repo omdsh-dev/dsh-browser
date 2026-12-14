@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -28,8 +29,10 @@ test('Windows installer records Node, relays native frames, and unregisters only
     child.stderr.on('data', chunk => { diagnostics += chunk })
     child.stdin.end(encodeFrame({ type: 'status' }))
     const [code] = await once(child, 'exit')
-    assert.equal(code, 0, diagnostics)
     const frame = Buffer.concat(chunks)
+    const logPath = path.join(directory, 'native-host/host.log')
+    const hostLog = existsSync(logPath) ? await readFile(logPath, 'utf8') : ''
+    assert.equal(code, 0, diagnostics + hostLog + frame.subarray(4).toString())
     assert.equal(frame.readUInt32LE(0), frame.length - 4)
     assert.deepEqual(JSON.parse(frame.subarray(4).toString()), { ok: true, running: false })
     run('uninstall')
