@@ -64,4 +64,49 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown('')).toBe('')
     expect(renderMarkdown('plain text')).toContain('plain text')
   })
+
+  it('renders all four math delimiters, including plain explicit inline math', () => {
+    const template = document.createElement('template')
+    template.innerHTML = renderMarkdown('\\(x + y\\) and $x^2$\n\n$$x+y$$\n\n\\[x+y\\]')
+    expect(template.content.querySelectorAll('.katex')).toHaveLength(4)
+    expect(template.content.querySelectorAll('.katex-display')).toHaveLength(2)
+  })
+
+  it('renders formulas inside checked and unchecked tasks', () => {
+    const template = document.createElement('template')
+    template.innerHTML = renderMarkdown('- [x] Compute $x^2$\n- [ ] Verify \\(x+y\\)')
+    const items = Array.from(template.content.querySelectorAll('li'))
+    expect(items.map((item) => item.firstChild?.textContent)).toEqual(['☑ Compute ', '☐ Verify '])
+    expect(items.map((item) => item.querySelectorAll('.katex').length)).toEqual([1, 1])
+    expect(template.content.querySelector('input')).toBeNull()
+  })
+
+  it.each([
+    ['    $x^2$\n', '$x^2$\n'],
+    ['````text\n```\n$x^2$\n````', '```\n$x^2$\n'],
+    ['`` a ` $x^2$ ``', 'a ` $x^2$'],
+    ['~~~text\n\\(x+y\\)\n~~~', '\\(x+y\\)\n'],
+    ['<code>$x^2$</code>', '$x^2$'],
+  ])('preserves Markdown code: %s', (source, expected) => {
+    const template = document.createElement('template')
+    template.innerHTML = renderMarkdown(source)
+    expect(template.content.querySelector('code')?.textContent).toBe(expected)
+    expect(template.content.querySelector('.katex')).toBeNull()
+  })
+
+  it('preserves prices, escaped delimiters and literal placeholder-like text', () => {
+    const html = renderMarkdown('$5 and $10; \\$x^2$; @@CODE0@@; @@KATEX0@@')
+    expect(html).not.toContain('class="katex')
+    expect(html).toContain('$5 and $10')
+    expect(html).toContain('@@CODE0@@; @@KATEX0@@')
+  })
+
+  it('does not allow math to introduce active HTML or rewrite link attributes', () => {
+    const html = renderMarkdown(String.raw`$\href{javascript:alert(1)}{x}$ $\htmlStyle{position:fixed}{x}$ [link](https://example.com/$x^2$)`)
+    const template = document.createElement('template')
+    template.innerHTML = html
+    expect(template.content.querySelector('a')?.getAttribute('href')).toBe('https://example.com/$x%5E2$')
+    expect(template.content.querySelector('[style*="position:fixed"]')).toBeNull()
+    expect(template.content.querySelector('[href^="javascript:"]')).toBeNull()
+  })
 })

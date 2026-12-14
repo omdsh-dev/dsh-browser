@@ -18,6 +18,7 @@
     "test:smoke": "node scripts/smoke-runtime.mjs",
     "test:browser": "node scripts/smoke-browser.mjs",
     "test:connection": "node scripts/smoke-persistent-connection.mjs",
+    "test:native": "node --test native-host/*.test.mjs",
     "test:uninstall": "node --test scripts/tests/uninstall*.test.mjs",
     "test:uninstall:ui": "node scripts/smoke-uninstall-ui.mjs"
   },
@@ -55,6 +56,8 @@
     "@deepseek-ai/dsh-timeout": "0.3.0-rc.1",
     "@deepseek-ai/dsh-util-time": "0.3.0-rc.1",
     "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-workflow": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-workflow": "0.3.0-rc.1",
+    "proper-lockfile": "4.1.2",
+    "ps-list": "8.1.1"
   }
 }

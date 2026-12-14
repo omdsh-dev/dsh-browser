@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import {
   lstatSync, readFileSync, readdirSync, realpathSync, rmSync,
 } from 'node:fs'
@@ -113,12 +114,20 @@ function inspect(home) {
   regular(token, 'file')
   // 其他 profile 仍引用桥插件时，保留共享联接、源码与 token。
   const targets = [extension]
+  let nativeManifest
+  if (process.platform === 'win32' && info?.sourceRoot) {
+    const nativeDir = join(absolute(info.sourceRoot), 'native-host')
+    const nativeHome = join(nativeDir, 'dsh-home.txt')
+    if (regular(nativeHome, 'file') && samePath(absolute(readFileSync(nativeHome, 'utf8').trim()), home)) {
+      nativeManifest = join(nativeDir, 'com.dsh.browser_host.json')
+    }
+  }
   if (otherProfiles.length === 0) {
     targets.push(sourceLink, token)
     if (ownedManaged) targets.push(managed)
   }
   return {
-    home, managed, info, web, targets,
+    home, managed, info, web, targets, nativeManifest,
   }
 }
 
@@ -146,6 +155,7 @@ async function loadRuntime(plan, runtimeRoot) {
 
 function describe(plan) {
   pair(`卸载目标：${plan.home}`, `Uninstall target: ${plan.home}`)
+  if (plan.nativeManifest) pair(`取消原生宿主注册：${plan.nativeManifest}`, `Unregister native host: ${plan.nativeManifest}`)
   pair(`移除 web profile 桥插件：${plan.web?.references.join(', ') || '已移除'}`,
     `Remove web profile bridges: ${plan.web?.references.join(', ') || 'already removed'}`)
   for (const path of plan.targets) {
@@ -180,6 +190,24 @@ async function removeBridge(plan, runtime) {
 }
 
 function cleanup(plan) {
+  if (plan.nativeManifest) {
+    // 下载后独立运行的卸载模块也能完成注册表清理。
+    const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$expected = [System.IO.Path]::GetFullPath($env:DSH_BROWSER_NATIVE_MANIFEST)
+$roots = @('Microsoft\Edge', 'Google\Chrome', 'Chromium', 'Mozilla')
+foreach ($root in $roots) {
+  $keyPath = "HKCU:\Software\$root\NativeMessagingHosts\com.dsh.browser_host"
+  if (-not (Test-Path -LiteralPath $keyPath)) { continue }
+  $registered = (Get-Item -LiteralPath $keyPath).GetValue('')
+  if ($registered -and [System.IO.Path]::GetFullPath($registered) -eq $expected) {
+    Remove-Item -LiteralPath $keyPath
+  }
+}`
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      stdio: 'inherit', env: { ...process.env, DSH_BROWSER_NATIVE_MANIFEST: plan.nativeManifest },
+    })
+  }
   for (const path of plan.targets) {
     const now = stat(path)
     if (!now) continue

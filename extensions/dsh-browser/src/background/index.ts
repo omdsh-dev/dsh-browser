@@ -48,6 +48,7 @@ import {
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
+import { requestHostStart, requestHostStop } from './native-host.ts'
 import { BridgeClient, type BridgeClaim, type BridgeProbeResult, type BridgeState, type BridgeStopReason } from './bridge.ts'
 import { createRpc } from './rpc.ts'
 import { discoverInstances, planDiscovery, readBridgeConfig } from './discovery.ts'
@@ -343,7 +344,7 @@ function persistConnectionMemory(): Promise<void> {
 }
 
 function hasConnectionLease(): boolean {
-  return persistentConnectionActive || panelPorts.size > 0
+  return !nativeStopPending && !nativeServiceStopped && (persistentConnectionActive || panelPorts.size > 0)
 }
 
 function deferPersistentRetry(discoveryFailed = false): void {
@@ -1736,7 +1737,12 @@ function cancelAllToolCalls(): void {
  * 按需连接的探测失败会等待用户操作；后台连接由 alarm 按退避间隔重试。
  */
 async function startBridge(explicit = false): Promise<void> {
-  await Promise.all([settingsReady, discoveryMemory, connectionMemoryReady, connectionPersistence])
+  await Promise.all([settingsReady, discoveryMemory, connectionMemoryReady, connectionPersistence, nativeStateReady])
+  if (nativeServiceStopped && !explicit) return
+  if (explicit && nativeServiceStopped) {
+    nativeServiceStopped = false
+    await chrome.storage.local.set({ dshNativeServiceStopped: false })
+  }
   if (!hasConnectionLease()) return
   if (!explicit && persistentConnectionActive && Date.now() < persistentRetryAt) return
   if (!explicit && connectionIssue === 'authentication-failed') return
@@ -1850,6 +1856,12 @@ async function startBridge(explicit = false): Promise<void> {
   }
   bridge.start(url, settings.token, claim, reconnectClaim)
 }
+
+let nativeServiceStopped = false
+let nativeStopPending = false
+const nativeStateReady = chrome.storage.local.get('dshNativeServiceStopped').then((stored) => {
+  nativeServiceStopped = stored.dshNativeServiceStopped === true
+})
 
 /**
  * Enumerate every local instance for the settings picker.
@@ -1969,12 +1981,14 @@ chrome.runtime.onConnect.addListener((port) => {
   panelPorts.add(port)
   if (wasIdle) armBridgeKeepalive()
   void settingsReady.then(syncSelectionWatch)
-  void settingsReady.then(() => {
+  void settingsReady.then(async () => {
     if (!panelPorts.has(port)) return
-    // One automatic pass per panel lease: a confirmed miss stays terminal until
-    // the lease ends or the user asks again (settings save / 自动检测).
+    // Opening the panel only probes: it must never start the host by itself.
+    // The explicit "启动 dsh 服务" menu entry owns starting it, so a stopped
+    // service stays stopped until the user asks for it to come back.
     if (discoveryLatch === 'not-found' && !persistentConnectionActive) return
-    if (bridge === null || bridge.state === 'stopped') return startBridge()
+    if (bridge !== null && bridge.state !== 'stopped') return
+    await startBridge()
   })
   try { port.postMessage(statusPayload()) } catch { /* port closed */ }
   broadcastDevToolsState()
@@ -2521,6 +2535,116 @@ if (import.meta.env.EXT_TARGET === 'firefox') {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
 }
 
+// ---- Toolbar right-click menu: start / stop the local dsh service ----
+
+/** Menu ids; stable strings because the browser stores them across restarts. */
+const MENU_START_HOST = 'dsh-host-start'
+const MENU_STOP_HOST = 'dsh-host-stop'
+
+/** Toast helper: notifications are best effort, never fatal. */
+function notifyHost(title: string, message: string): void {
+  try {
+    chrome.notifications.create({
+      type: 'basic',
+      iconUrl: 'assets/icons/icon128.png',
+      title,
+      message,
+    }, () => { void chrome.runtime.lastError })
+  } catch {
+    /* notifications unavailable */
+  }
+}
+
+/** (Re)create the toolbar entries so titles follow the current locale. */
+function syncContextMenus(): void {
+  const zh = getUiLocale() === 'zh'
+  const items = [
+    { id: MENU_START_HOST, title: zh ? '启动 dsh 服务' : 'Start dsh service' },
+    { id: MENU_STOP_HOST, title: zh ? '停止 dsh 服务' : 'Stop dsh service' },
+  ]
+  // Items persist across service-worker restarts, so clear first: recreating
+  // with the same id would fail and leave stale (wrong-locale) titles.
+  void Promise.resolve(chrome.contextMenus.removeAll()).then(async () => {
+    if ((await chrome.runtime.getPlatformInfo()).os !== 'win') return
+    for (const item of items) {
+      chrome.contextMenus.create({ ...item, contexts: ['action'] }, () => { void chrome.runtime.lastError })
+    }
+  })
+}
+
+/** Start (or confirm) the service, then let an open panel connect. */
+async function startHostFromMenu(): Promise<void> {
+  await Promise.all([settingsReady, nativeStateReady])
+  const zh = getUiLocale() === 'zh'
+  const result = await requestHostStart()
+  if (!result.ok || result.beacon === undefined) {
+    notifyHost('dsh', `${zh ? '无法启动本地服务' : 'Cannot start the local service'}: ${result.error ?? 'Missing bridge address'}`)
+    return
+  }
+  settings.bridgeUrl = result.beacon.wsUrl
+  nativeServiceStopped = false
+  await chrome.storage.local.set({ dshSettings: settings, dshNativeServiceStopped: false })
+  rememberBridgeUrl(result.beacon.wsUrl)
+  discoveryLatch = 'idle'
+  persistDiscoveryLatch('idle')
+  if (hasConnectionLease()) {
+    await startBridge(true)
+  }
+  notifyHost('dsh', result.spawned
+    ? (zh ? '本地服务已启动' : 'The local service was started')
+    : (zh ? '本地服务已在运行' : 'The local service is already running'))
+}
+
+/** Stop the service and drop the bridge connection with it. */
+async function stopHostFromMenu(): Promise<void> {
+  await Promise.all([settingsReady, nativeStateReady])
+  const zh = getUiLocale() === 'zh'
+  const target = connectedAddress ?? (settings.bridgeUrl || undefined)
+  if (nativeStopPending) return
+  nativeStopPending = true
+  bridgeStartRevision += 1
+  bridge?.suspendReconnect()
+  let result
+  try {
+    result = await requestHostStop(target)
+  } finally {
+    nativeStopPending = false
+  }
+  if (!result.ok || result.stopped !== true) {
+    notifyHost('dsh', `${zh ? '无法停止本地服务' : 'Cannot stop the local service'}: ${result.error ?? 'Service was not stopped'}`)
+    if (hasConnectionLease() && bridge?.state !== 'connected') await startBridge()
+    return
+  }
+  if (connectedAddress !== undefined && connectedAddress !== target) {
+    notifyHost('dsh', zh ? '所选服务已停止' : 'The selected service was stopped')
+    return
+  }
+  nativeServiceStopped = true
+  await chrome.storage.local.set({ dshNativeServiceStopped: true })
+  bridgeStartRevision += 1
+  discoveryLatch = 'not-found'
+  persistDiscoveryLatch('not-found')
+  disarmBridgeKeepalive()
+  bridge?.stop()
+  bridge = null
+  rpc = null
+  connectedAddress = undefined
+  broadcastStatus()
+  notifyHost('dsh', zh ? '本地服务已停止' : 'The local service was stopped')
+}
+
+// contextMenus is required by the shipped manifest; the guard keeps a host
+// that does not expose it (older runtimes, test stubs) loading without a menu
+// instead of failing the whole service worker.
+if (typeof chrome.contextMenus?.create === 'function') {
+  chrome.runtime.onInstalled?.addListener(syncContextMenus)
+  chrome.runtime.onStartup?.addListener(syncContextMenus)
+  chrome.contextMenus.onClicked?.addListener((info) => {
+    if (info.menuItemId === MENU_START_HOST) void startHostFromMenu()
+    else if (info.menuItemId === MENU_STOP_HOST) void stopHostFromMenu()
+  })
+  syncContextMenus()
+}
 // 后台启动先读取用户设置；按需模式清除遗留的定时任务。
 export const backgroundConnectionReady = settingsReady.then(() => {
   if (persistentConnectionActive) {

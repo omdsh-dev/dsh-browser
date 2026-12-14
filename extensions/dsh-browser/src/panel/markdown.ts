@@ -1,15 +1,6 @@
-/**
- * Markdown → sanitized HTML for conversation bubbles.
- *
- * Model and user text is untrusted: the rendered output goes through
- * DOMPurify before touching the DOM, and http(s) links are forced to open in
- * a new tab (the side panel must never navigate away from the chat).
- *
- * @module
- */
-
 import DOMPurify, { type Config } from 'dompurify'
-import { Marked } from 'marked'
+import katex from 'katex'
+import { Marked, type TokenizerAndRendererExtension } from 'marked'
 
 const MARKDOWN_SANITIZE_OPTIONS = {
   ALLOWED_TAGS: [
@@ -23,33 +14,85 @@ const MARKDOWN_SANITIZE_OPTIONS = {
   ALLOW_DATA_ATTR: false,
 } satisfies Config
 
-const MARKDOWN = new Marked({
-  gfm: true,
-  // 聊天式文本：单个换行渲染为 <br>（与 DeepSeek 聊天界面的换行行为一致）。
-  breaks: true,
-  renderer: {
-    checkbox({ checked }) {
-      return checked ? '☑ ' : '☐ '
-    },
-  },
-})
+interface Formula { tex: string; display: boolean; raw: string }
 
-/**
- * Render markdown source to sanitized HTML safe for `innerHTML`.
- *
- * @param source - markdown text (may be empty)
- * @returns sanitized HTML fragment
- */
+/** Markdown 的 code、链接和 HTML 仍由 Marked 解析。 */
+function mathExtension(name: string, block: boolean, keep: (formula: Formula) => string): TokenizerAndRendererExtension {
+  const pattern = block
+    ? /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])(?:\n|$)/
+    : /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)|\$((?:\\.|[^$\\\n])+?)\$(?!\d))/
+  return {
+    name,
+    level: block ? 'block' : 'inline',
+    start(source) {
+      const match = (block ? /(?:^|\n)(?:\$\$|\\\[)/ : /\$|\\[([]/).exec(source)
+      return match?.index
+    },
+    tokenizer(source) {
+      const match = pattern.exec(source)
+      if (!match) return undefined
+      const tex = (match[1] ?? match[2] ?? match[3] ?? match[4]).trim()
+      if (tex === '' || (match[4] !== undefined && (!/[\\_^{}=]/.test(tex) || /\\\$/.test(tex)))) return undefined
+      return { type: name, raw: match[0], tex, display: match[1] !== undefined || match[2] !== undefined }
+    },
+    renderer(token) {
+      const marker = keep({ tex: token.tex as string, display: token.display as boolean, raw: token.raw })
+      return block ? `<p>${marker}</p>\n` : marker
+    },
+  }
+}
+
+/** 将不可信 Markdown 转为安全 HTML；公式仅替换经过词法识别的文本节点。 */
 export function renderMarkdown(source: string): string {
-  const html = MARKDOWN.parse(source ?? '', { async: false })
+  const prefix = `\uE000${crypto.randomUUID()}:`
+  const formulas = new Map<string, Formula>()
+  const keep = (formula: Formula): string => {
+    const marker = `${prefix}${formulas.size}\uE001`
+    formulas.set(marker, formula)
+    return marker
+  }
+  const markdown = new Marked({
+    gfm: true,
+    breaks: true,
+    renderer: {
+      checkbox({ checked }) {
+        return checked ? '☑ ' : '☐ '
+      },
+    },
+    extensions: [mathExtension('displayMath', true, keep), mathExtension('inlineMath', false, keep)],
+  })
   const template = document.createElement('template')
-  template.innerHTML = DOMPurify.sanitize(html, MARKDOWN_SANITIZE_OPTIONS)
+  template.innerHTML = DOMPurify.sanitize(markdown.parse(source, { async: false }), MARKDOWN_SANITIZE_OPTIONS)
   for (const link of template.content.querySelectorAll('a[href]')) {
-    const href = link.getAttribute('href') ?? ''
-    if (/^https?:\/\//i.test(href)) {
-      link.setAttribute('target', '_blank')
-      link.setAttribute('rel', 'noreferrer noopener')
+    link.setAttribute('target', '_blank')
+    link.setAttribute('rel', 'noreferrer noopener')
+  }
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+  for (const node of nodes) {
+    const pieces = node.data.split(new RegExp(`(${prefix}\\d+\uE001)`, 'u'))
+    if (pieces.length === 1) continue
+    const fragment = document.createDocumentFragment()
+    for (const piece of pieces) {
+      const formula = formulas.get(piece)
+      if (!formula) {
+        fragment.append(document.createTextNode(piece))
+        continue
+      }
+      if (node.parentElement?.closest('code, pre')) {
+        fragment.append(document.createTextNode(formula.raw))
+        continue
+      }
+      // KaTeX 禁用受信任命令；原始 HTML 已先通过 DOMPurify。
+      const rendered = document.createElement('span')
+      katex.render(formula.tex, rendered, {
+        displayMode: formula.display, throwOnError: false, trust: false,
+        output: 'htmlAndMathml', maxSize: 20, maxExpand: 1000,
+      })
+      fragment.append(...rendered.childNodes)
     }
+    node.replaceWith(fragment)
   }
   return template.innerHTML
 }
