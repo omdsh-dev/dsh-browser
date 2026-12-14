@@ -17,7 +17,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 | `devToolsMaxChars` | `number` | 24000 | 单次开发者工具结果渲染字符上限，最小为 500。 |
 | `sessionWorkspacePath` | `string` | `~/.dsh/browser-sessions` | 扩展创建的会话所用的专用 Host Workspace。插件会在首次调用未显式指定工作区的 `session.create` 时创建并幂等注册该目录；会话的 cwd 随之变为此路径，因此 GUI 会显示 `browser-sessions` 工作区分组。设为 `""` 可让会话继续显示在“未分组”中。 |
 | `deferSessionCreate` | `boolean` | `true` | 会话只在第一条消息时才真正创建：`session.create` 先返回一个内存暂定 ID（不落库），历史读取为空，第一次 `session.prompt` 才创建真实会话（同一 ID、回放原始创建参数）。只打开面板不说话，会在会话库/GUI 里不留任何痕迹。 |
-| `beacon` | `boolean` | `true` | 同时在固定的回环信标端口上回答发现端点，让随机分配的 Web 端口（DSH Desktop 用 `--port 0` 启动 Host）保持可发现。绑定失败只记诊断，不影响桥本身。 |
+| `beacon` | `boolean` | `true` | 在独立回环端口上提供服务发现和桥接 WebSocket。浏览器扩展连接 DSH 0.3 时需要开启；所有候选端口均无法绑定时，插件激活失败。 |
 | `beaconPorts` | `number[]` | `43189…43198` | 候选信标端口，按序尝试直到绑定成功；取第一个空闲端口，多个本地实例因此都能被发现。`beacon` 为 false 时忽略。 |
 
 工作区分组采用尽力而为方式。如果组合没有 workspace 域、目录创建失败，或 `workspace.create` 拒绝该路径，插件会记录一条警告，并在不注入工作区的情况下发送所有会话创建请求，因此浏览器聊天仍可使用。
@@ -32,7 +32,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 桥接插件和扩展共用一个 pnpm workspace。桥接源码直接导入 `@deepseek-ai/cordis` 和 `@deepseek-ai/schemastery`，DSH 依赖与工作区固定版本保持一致。根目录构建命令先构建桥接插件，再构建扩展。
 
-插件清单自带这层声明：`engines.dsh`（`^0.2.2-rc.5`）与 `dsh.manifestVersion: 1` 让 dsh 在加载插件前拒绝不兼容的宿主；插件页直接读取 `locale/en.json` / `locale/zh.json` 里的标题与简介、以及 `icon.svg` 图标来展示，无需激活插件。
+插件要求 DSH `^0.3.0-rc.1`、Cordis `~4.2.0` 和 Node.js `^24.22.3 || >=26.13.1`。安装前需要升级 DSH Desktop 或 CLI 宿主。`engines.dsh` 与 `dsh.manifestVersion: 1` 供 DSH 在激活前检查兼容性；插件页面从包内资源读取标题、简介和图标。
 
 ## 面板驱动的 Host 方法
 
@@ -59,10 +59,10 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 ## 安全模型
 
-- 桥路径在 `/api` 信任栅栏**之外**（栅栏只罩 client-connection 注册的路由），因此自带 bearer token 认证：首帧必须是 `hello`（5 秒内），常量时间比对，失败即断开。
+- 扩展通过独立回环端口上的 `/ext/bridge` 和 `/ext/bridge/idle` 连接，服务发现返回该端口的地址。首帧必须在 5 秒内发送 `hello`；回环来源的 Chrome 扩展可免填 token，其余来源需要通过 bearer token 认证。
 - `/api` 载体钉在回环上的方法（`settings.*`、`credentials.*`、`host.pickDirectory`、`host.openPath`）对非回环来源**即使 token 正确也拒绝**——对 `--host 0.0.0.0` 部署的纵深防御。
-- 同一时刻仅一个活动连接，新认证连接顶替旧连接。
-- 发现信标（固定回环端口上的 `/ext/bridge-config`）只给出桥地址、宿主 pid 与启动时间：只绑 `127.0.0.1`，不发任何 CORS 头（网页能看到连接但读不到内容），对不是 `127.0.0.1`/`localhost:<该端口>` 的 `Host` 头返回 403（防 DNS rebinding），且从不携带 bearer token。宿主绑定非回环地址时整个信标被跳过。
+- 同一时间只有一个活动连接。通过 `/ext/bridge` 认证的新连接会接管连接，并以状态码 `4000` 关闭原连接。`/ext/bridge/idle` 在认证后原子检查连接是否空闲；服务已有使用者时，以状态码 `4003` 关闭申请者的连接，并保留当前连接。
+- 发现信标（固定回环端口上的 `/ext/bridge-config`）给出桥接地址、宿主 pid、启动时间和 `idleClaim: true` 能力标记。它只绑定 `127.0.0.1`，不发送 CORS 响应头；HTTP 请求和 WebSocket 握手均检查 `Host` 请求头，拒绝外部域名和错误端口，防止 DNS rebinding。响应内容不携带 bearer token。宿主绑定非回环地址时，整个信标会被跳过。
 - 桥是 confused-deputy 边界而非通用认证层：不要把 `dsh web --host 0.0.0.0` 暴露在不信任的网络上。
 - 抽取的页面文字会标记为模型的不可信输入。页面读取遵循扩展的询问/自动/关闭策略；状态变更工具必须经过按 origin 的侧边栏决策，没有侧边栏时失败关闭。同源后续操作可只在当前侧栏会话中临时信任，永久信任仍需显式设置。
 
@@ -72,6 +72,8 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 - 客户端 → 服务端：`hello`（认证+caps）、`rpc`（网关方法透传）、`respond`（按 RPC id 结算宿主交互）、`tool.result`、`pong`。
 - 服务端 → 客户端：`hello.ok`（回显协商后的 caps）、`rpc.result`、`respond.result`（相关联的受理结果或错误）、`event`（由 dsh Remote 流与 waterfall 投影而来的 bridge 内部事件）、`tool.call`、`tool.cancel`、`ping`、`error`。
+
+服务端每隔 20 秒发送 `ping`。如果持续 60 秒没有收到 `pong`，下一次心跳检查会终止连接并释放连接位置，让等待中的浏览器能够接入。
 
 每个 `respond` 同时携带全局唯一的传输 id 与宿主交互的 `rpcId`。扩展只把回执路由给发起操作的面板，并在超时、面板关闭或桥断线时拒绝尚未完成的响应。
 

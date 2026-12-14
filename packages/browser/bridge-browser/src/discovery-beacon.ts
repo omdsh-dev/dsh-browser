@@ -1,11 +1,10 @@
 /**
- * Fixed-port discovery beacon: a loopback HTTP endpoint that tells the browser
- * extension where this dsh instance listens.
+ * Loopback discovery and WebSocket endpoint for this dsh instance.
  *
  * DSH Desktop launches its host with `--port 0`, so every launch lands on a
  * different OS-assigned port and no fixed list of real ports can find it. The
  * beacon binds the first free port of {@link BEACON_PORTS} and answers
- * {@link BRIDGE_CONFIG_PATH} with the real bridge URL, so discovery becomes a
+ * {@link BRIDGE_CONFIG_PATH} with its own bridge URL, so discovery becomes a
  * handful of bounded probes instead of an ephemeral-range scan. Ports are tried
  * in order, so a machine running several dsh instances keeps them all
  * discoverable.
@@ -18,22 +17,23 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { Duplex } from 'node:stream'
 import {
   BRIDGE_CONFIG_PATH,
+  BRIDGE_PATH,
+  BRIDGE_IDLE_PATH,
   bridgeConfigPayload,
   type BridgeInstanceInfo,
 } from './protocol.ts'
 
 /** Options for {@link startDiscoveryBeacon}. */
 export interface DiscoveryBeaconOptions {
-  /** Real port the host webserver bound; a getter keeps late binding safe. */
-  hostPort: number | (() => number | undefined)
+  /** 将通过 Host 和路径检查的连接交给桥接服务器。 */
+  onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, ifIdle: boolean): void
   /** Candidate ports, tried in order until one binds. */
   ports: readonly number[]
   /** Instance metadata carried in every answer. */
   info?: BridgeInstanceInfo
-  /** Diagnostics sink; silent by default so embedding stays quiet. */
-  warn?: (message: string) => void
 }
 
 /** A bound beacon. */
@@ -96,26 +96,42 @@ export function isBeaconHost(header: string | undefined, port: number): boolean 
 /**
  * Bind the first free discovery port and serve the config answer.
  *
- * Never throws: a host that cannot bind any candidate keeps running without a
- * beacon, and the extension still finds it by scanning.
- * @param options - ports, host port source, instance metadata, diagnostics sink.
- * @returns the bound beacon, or `undefined` when every candidate is taken.
+ * @param options - ports, upgrade handler and instance metadata.
+ * @returns the bound beacon; binding failures reject plugin activation.
  */
 export async function startDiscoveryBeacon(
   options: DiscoveryBeaconOptions,
-): Promise<DiscoveryBeacon | undefined> {
+): Promise<DiscoveryBeacon> {
   const ports = sanitizeBeaconPorts(options.ports)
-  const warn = options.warn ?? ((): void => {})
   for (const port of ports) {
-    let server: Server | undefined
-    server = createServer((req, res) => { answer(req, res, server as Server, options) })
+    const server = createServer((req, res) => { answer(req, res, server, options) })
+    const sockets = new Set<Duplex>()
+    server.on('connection', socket => {
+      sockets.add(socket)
+      socket.once('close', () => { sockets.delete(socket) })
+    })
+    server.on('upgrade', (req, socket, head) => {
+      if (!isBeaconHost(req.headers.host, boundPort(server))) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+        return
+      }
+      if (!URL.canParse(req.url ?? '/', 'http://127.0.0.1')) {
+        socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+        return
+      }
+      const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+      if (pathname !== BRIDGE_PATH && pathname !== BRIDGE_IDLE_PATH) {
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+        return
+      }
+      options.onUpgrade(req, socket, head, pathname === BRIDGE_IDLE_PATH)
+    })
     try {
       await listen(server, port)
     } catch (error) {
       server.close()
-      if (!isPortBusy(error)) {
-        warn(`browser bridge: discovery beacon cannot bind 127.0.0.1:${String(port)}: ${describeError(error)}`)
-      }
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'EADDRINUSE' && code !== 'EACCES') throw error
       continue
     }
     // The beacon must never keep the process alive; the host server owns that.
@@ -123,13 +139,10 @@ export async function startDiscoveryBeacon(
     const bound = boundPort(server)
     return {
       port: bound,
-      close: () => closeServer(server),
+      close: () => closeServer(server, sockets),
     }
   }
-  if (ports.length > 0) {
-    warn(`browser bridge: every discovery beacon port is busy (${ports.join(', ')}); the extension has to scan for this instance`)
-  }
-  return undefined
+  throw new Error(`browser bridge: no discovery port available (${ports.join(', ')})`)
 }
 
 /** Answer one beacon request. */
@@ -153,9 +166,7 @@ function answer(
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return finish(res, 405, { allow: 'GET, HEAD' })
   }
-  const hostPort = typeof options.hostPort === 'function' ? options.hostPort() : options.hostPort
-  if (hostPort === undefined || !Number.isInteger(hostPort) || hostPort < 1) return finish(res, 503)
-  const body = JSON.stringify(bridgeConfigPayload(hostPort, options.info, true))
+  const body = JSON.stringify(bridgeConfigPayload(port, options.info, true))
   finish(res, 200, {
     'content-type': 'application/json',
     'cache-control': 'no-store',
@@ -198,20 +209,9 @@ function boundPort(server: Server): number {
 }
 
 /** Close a beacon, dropping idle keep-alive sockets so the port frees at once. */
-function closeServer(server: Server): Promise<void> {
+function closeServer(server: Server, sockets: ReadonlySet<Duplex>): Promise<void> {
   return new Promise<void>((resolve) => {
     server.close(() => { resolve() })
-    server.closeAllConnections?.()
+    for (const socket of sockets) socket.destroy()
   })
-}
-
-/** Whether a bind attempt failed because the port is taken or privileged. */
-function isPortBusy(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code
-  return code === 'EADDRINUSE' || code === 'EACCES'
-}
-
-/** One-line error text for a diagnostic. */
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

@@ -6,7 +6,7 @@ import { browserTarget, copyManifest, outDir, targetBuild } from './vite.shared.
  * as an IIFE there. Keep the output filename identical (background.js).
  */
 export default targetBuild(
-  'src/background/index.ts',
+  'src/background/entry.ts',
   browserTarget === 'firefox' ? 'iife' : 'es',
   'background.js',
   true,

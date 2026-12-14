@@ -11,7 +11,7 @@ Connect [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to t
 Pages become structured text with a numbered inventory of interactive elements. Tools address elements by number or selector; `browser_screenshot` captures the controlled tab's viewport after approval. The side panel also accepts PNG, JPEG, WebP, and GIF attachments when the host advertises image support.
 
 > [!IMPORTANT]
-> The workspace is pinned to DSH 0.2.2-rc.5.
+> The workspace is pinned to DSH 0.3.0-rc.1. Upgrade DSH Desktop or your CLI host to this version before installing the plugin.
 
 ## Quick install
 
@@ -70,7 +70,7 @@ Clicks, text entry, and scrolling run in the selected document, including cross-
 
 ## Detailed installation and usage
 
-Requirements: Node.js `>=24.9.0`, Corepack/pnpm, and Chrome 125+ or Firefox 140+. Windows additionally needs Windows PowerShell 5.1, which ships with Windows, or PowerShell 7+.
+Requirements: Node.js `^24.22.3 || >=26.13.1`, Corepack/pnpm, and Chrome 125+ or Firefox 140+. Windows additionally needs Windows PowerShell 5.1, which ships with Windows, or PowerShell 7+.
 
 ### Install or update
 
@@ -126,7 +126,7 @@ cd ~/.dsh/dsh-browser && pnpm start
 From a source checkout, run `pnpm start` in the repository root. The exact supported public runtime is:
 
 ```sh
-npx @deepseek-ai/dsh@0.2.2-rc.5 web
+npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
 Local Chrome use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM.
@@ -136,9 +136,10 @@ Local Chrome use requires no configuration; Firefox requires the local bridge to
 **Side panel stays "Not connected"**
 
 - Make sure DSH is running. After installing or updating, restart DSH and reopen the side panel.
+- To call browser tools while the sidebar is closed, enable **Keep connected in the background** in the extension settings and save. Background connections wait for other browser profiles to release the bridge; **Reconnect** explicitly takes over. See the [connection behavior](extensions/dsh-browser/README.md#install-and-use).
 - Open **Settings → Detect** and select your DSH instance.
 - In Firefox, enter the token from `~/.dsh/ext-bridge-token` in Settings.
-- For a remote DSH instance, enter its server address and bridge token in Settings.
+- For a remote DSH instance, forward its loopback bridge port over SSH to the same local port, then enter the local forwarded address and bridge token in Settings. For example, forward remote port `43189` to local port `43189` and use `ws://127.0.0.1:43189/ext/bridge`.
 
 ## Development
 
@@ -170,6 +171,8 @@ Notes:
 `check:runtime` checks the resolved DSH dependencies and lockfile; `test:smoke` starts the real web host in a temporary DSH home and verifies the bridge and session reads after a restart, without model credentials. CI runs these checks after a clean installation.
 
 After building, run `pnpm test:browser` with a Playwright Chromium installation, or set `CHROMIUM_PATH` to a Chromium executable that supports loading unpacked extensions. This starts real DSH and Chromium instances to verify sharing controls, developer-tools consent, input, iframe uploads and targeting, and CSS edits. Site isolation is enabled and verified for cross-site frames; element clicks, input, and scrolling cover same-origin, cross-origin, and nested frames. It needs no model credentials and saves results under `.artifacts/browser-smoke/`.
+
+`pnpm test:connection` uses real DSH and two isolated Chromium profiles to verify background startup, ownership handoff, worker termination, service restart, approval notifications, and settings controls. It requires the same Chromium installation and unoccupied local discovery ports. Results are saved under `.artifacts/persistent-connection/`; CI runs this check after building.
 
 After building the extension, run `pnpm test:uninstall`. Run `pnpm test:uninstall:ui` for the settings UI tests; Playwright Chromium is required.
 

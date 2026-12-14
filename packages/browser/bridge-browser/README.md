@@ -17,7 +17,7 @@ Page snapshots contain structured text with numbered controls and masked form fi
 | `devToolsMaxChars` | `number` | 24000 | Upper bound on one developer-tools result's characters, minimum 500. |
 | `sessionWorkspacePath` | `string` | `~/.dsh/browser-sessions` | Dedicated Host Workspace for extension-created sessions. The plugin creates and idempotently registers the directory on the first implicit `session.create`; the session cwd becomes this path, so the GUI shows a `browser-sessions` workspace group. Set `""` to keep sessions Ungrouped. |
 | `deferSessionCreate` | `boolean` | `true` | Sessions materialize only on the first message: `session.create` answers with a provisional id (nothing persisted), history reads empty, and the first `session.prompt` creates the real session (same id, original payload). Opening the panel without chatting leaves zero trace in the session store/GUI. |
-| `beacon` | `boolean` | `true` | Also answer the discovery endpoint on a fixed loopback port, so a randomly assigned Web port (DSH Desktop starts its host with `--port 0`) stays discoverable. Binding failures are diagnostics only; the bridge itself is unaffected. |
+| `beacon` | `boolean` | `true` | Serve discovery and the bridge WebSocket on a dedicated loopback port. Required for browser-extension connections to DSH 0.3. Activation fails if no candidate port can bind. |
 | `beaconPorts` | `number[]` | `43189…43198` | Candidate beacon ports, tried in order until one binds; the first free port wins, which keeps several local instances discoverable. Ignored when `beacon` is false. |
 
 Workspace grouping is best-effort. If the composition has no workspace domain, directory creation fails, or `workspace.create` rejects the path, the plugin logs one warning and sends every session creation without an injected workspace so browser chat remains usable.
@@ -32,7 +32,7 @@ The package declares `dsh.bundle.patch` as `./cordis.patch.yml`. The installer r
 
 The bridge and extension share one pnpm workspace. Bridge source imports `@deepseek-ai/cordis` and `@deepseek-ai/schemastery` directly, and its DSH dependencies match the workspace's pinned release. The root build builds the bridge before the extension.
 
-The package manifest declares that support itself: `engines.dsh` (`^0.2.2-rc.5`) and `dsh.manifestVersion: 1` let dsh refuse an incompatible host before loading the plugin, and the Plugins page reads the localized title and description from `locale/en.json` / `locale/zh.json` plus the icon from `icon.svg` without activating the plugin.
+The package requires DSH `^0.3.0-rc.1`, Cordis `~4.2.0`, and Node.js `^24.22.3 || >=26.13.1`. Upgrade DSH Desktop or the CLI host before installing. `engines.dsh` and `dsh.manifestVersion: 1` let DSH check compatibility before activation; the Plugins page reads the title, description and icon from the package resources.
 
 ## Host methods the panel drives
 
@@ -77,10 +77,10 @@ permission switch and answers `provisional-session` for everything else.
 
 ## Security model
 
-- The bridge route lives **outside** the `/api` trust fence (which only guards client-connection's routes), so it carries its own bearer-token authentication: the first frame must be `hello` with the token within 5s, verified in constant time. Failed auth closes the socket.
+- Extensions connect to `/ext/bridge` and `/ext/bridge/idle` on the dedicated loopback port advertised by discovery. The first frame must be `hello` within 5 seconds. Loopback Chrome extension origins may omit the token; other origins require bearer-token authentication.
 - Gateway methods the `/api` carrier pins to loopback (`settings.*`, `credentials.*`, `host.pickDirectory`, `host.openPath`) are refused for non-loopback remotes **even with a valid token** — defense in depth for `--host 0.0.0.0` deployments.
-- One active connection at a time; a new authenticated socket replaces the previous one.
-- The discovery beacon (`/ext/bridge-config` on a fixed loopback port) only names the bridge URL, the host pid, and its start time. It binds `127.0.0.1`, sends no CORS headers (a web page can see the connection but cannot read the body), rejects a `Host` header that is not `127.0.0.1`/`localhost` on that port (DNS rebinding), and never carries the bearer token. It is skipped entirely when the host binds a non-loopback interface.
+- One active connection at a time. An authenticated `/ext/bridge` connection replaces the previous owner with close code `4000`. `/ext/bridge/idle` atomically accepts an authenticated connection only when the bridge is idle; an occupied bridge closes the applicant with `4003` and preserves its current owner.
+- The discovery beacon (`/ext/bridge-config` on a fixed loopback port) names the bridge URL, host pid, start time, and `idleClaim: true` capability. It binds `127.0.0.1`, sends no CORS headers, and checks the `Host` header on HTTP requests and WebSocket upgrades, rejecting foreign names and incorrect ports to prevent DNS rebinding. Responses never contain the bearer token. The beacon is skipped when the host binds a non-loopback interface.
 - The bridge is a confused-deputy boundary, not a general auth layer: never expose `dsh web --host 0.0.0.0` on untrusted networks.
 - Extracted page text is marked as untrusted model input. Page reads honor the extension's ask/auto/off policy, while state-changing tools require an origin-scoped side-panel decision and fail closed without a panel. Same-origin repetition can be trusted for the current panel session; permanent trust remains an explicit setting.
 
@@ -90,6 +90,8 @@ Frames are JSON objects discriminated by `t`, defined in [`protocol.ts`](src/pro
 
 - Client → server: `hello` (auth + caps), `rpc` (gateway method passthrough), `respond` (resolve a host interaction by its RPC id), `tool.result`, `pong`.
 - Server → client: `hello.ok` (echoes negotiated caps), `rpc.result`, `respond.result` (correlated acceptance or error), `event` (bridge-owned projection of dsh Remote streams and waterfalls), `tool.call`, `tool.cancel`, `ping`, `error`.
+
+The server sends `ping` every 20 seconds. If no `pong` arrives for 60 seconds, the next heartbeat check terminates the connection and releases its slot for waiting browsers.
 
 Each `respond` carries a globally unique transport id as well as the host interaction's `rpcId`. The extension routes its receipt only to the panel that initiated it and rejects pending responses on timeout, panel closure, or bridge disconnection.
 

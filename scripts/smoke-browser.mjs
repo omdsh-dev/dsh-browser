@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, request as requestHttp } from 'node:http'
 import { createConnection, createServer as createTcpServer } from 'node:net'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -20,8 +20,8 @@ const cli = join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib
 const artifacts = join(root, '.artifacts/browser-smoke')
 await mkdir(artifacts, { recursive: true })
 const directory = await mkdtemp(join(artifacts, 'run-'))
-const runtimeTmp = join(directory, 'tmp')
-await mkdir(runtimeTmp)
+// Chromium 的 Unix socket 路径有长度限制，临时目录直接放在工作区的 .artifacts 下。
+const runtimeTmp = await mkdtemp(join(root, '.artifacts', 'c-'))
 const token = randomUUID()
 const env = { ...process.env, DSH_HOME: join(directory, 'home'), TMPDIR: runtimeTmp, DSH_TELEMETRY_DISABLED: '1' }
 delete env.DSH_EXT_TOKEN
@@ -122,8 +122,8 @@ try {
   await writeFile(patch, [
     '- id: bridge-browser', '  config:', `    token: ${JSON.stringify(token)}`,
     '    sessionWorkspacePath: ""',
-    '- id: tool-executor-native', '  disabled: false',
-    '- id: tool-executor-ptc', '  disabled: true',
+    '- id: tool-registry-native', '  disabled: false',
+    '- id: tool-registry-ptc', '  disabled: true',
     '- id: agent-default-model', '  config:',
     '    provider: connection-check', '    model: connection-check',
     '- id: llm-pi-ai', '  config:', '    providers:', '      connection-check:',
@@ -151,13 +151,40 @@ try {
   assert.equal(configResponse.status, 200)
   const config = await configResponse.json()
   const hostPort = Number(new URL(config.wsUrl).port)
-  bridgeProxy = createTcpServer(client => {
+  bridgeProxy = createServer((request, response) => {
+    if (!bridgeOnline) { response.writeHead(503); response.end(); return }
+    const upstream = requestHttp({
+      host: '127.0.0.1', port: hostPort, method: request.method, path: request.url,
+      headers: { ...request.headers, host: `127.0.0.1:${hostPort}` },
+    }, async forwarded => {
+      if (request.url === '/ext/bridge-config' && forwarded.statusCode === 200) {
+        const chunks = []
+        for await (const chunk of forwarded) chunks.push(chunk)
+        const advertised = JSON.parse(Buffer.concat(chunks).toString())
+        // 反向代理公布自己的入口，使发现请求和 WebSocket 都经过同一条连接路径。
+        advertised.wsUrl = config.wsUrl
+        const body = JSON.stringify(advertised)
+        response.writeHead(200, { ...forwarded.headers, 'content-length': Buffer.byteLength(body) })
+        response.end(body)
+        return
+      }
+      response.writeHead(forwarded.statusCode, forwarded.headers)
+      forwarded.pipe(response)
+    })
+    request.pipe(upstream)
+  })
+  bridgeProxy.on('upgrade', (request, client, head) => {
     if (!bridgeOnline) { client.destroy(); return }
     const upstream = createConnection({ host: '127.0.0.1', port: hostPort })
     bridgeSockets.add(client)
     bridgeSockets.add(upstream)
     client.on('close', () => { bridgeSockets.delete(client); upstream.destroy() })
     upstream.on('close', () => { bridgeSockets.delete(upstream); client.destroy() })
+    const headers = { ...request.headers, host: `127.0.0.1:${hostPort}` }
+    upstream.write(`${request.method} ${request.url} HTTP/${request.httpVersion}\r\n`
+      + Object.entries(headers).flatMap(([name, value]) => Array.isArray(value)
+        ? value.map(item => `${name}: ${item}\r\n`) : [`${name}: ${value}\r\n`]).join('') + '\r\n')
+    if (head.length > 0) upstream.write(head)
     client.pipe(upstream).pipe(client)
   })
   bridgeProxy.listen(0, '127.0.0.1')
@@ -474,6 +501,7 @@ try {
   await composer.fill('Keep this draft across reconnect.')
   await panel.evaluate(() => { messages.length = 0 })
   bridgeOnline = false
+  assert.ok(bridgeSockets.size > 0, 'The browser connection must pass through the transport proxy')
   for (const socket of bridgeSockets) socket.destroy()
   await waitFor(() => panel.evaluate(() => messages.some(message => (
     message.type === 'status' && message.state === 'reconnecting'
