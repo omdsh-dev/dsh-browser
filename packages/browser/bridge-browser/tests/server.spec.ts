@@ -667,6 +667,19 @@ describe('BridgeServer', () => {
     ws.close()
   })
 
+  it('notifies when the extension socket drops', async () => {
+    let lost = 0
+    const h = await startBridge({ onConnectionLost: () => { lost += 1 } })
+    harnesses.push(h)
+    const { ws, frames, done } = await connect(h.url)
+    send(ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+    expect(lost).toBe(0)
+    ws.close()
+    await done
+    await expect.poll(() => lost).toBe(1)
+  })
+
   it('tracks connection state through auth, close, and replacement', async () => {
     const h = await startBridge()
     harnesses.push(h)

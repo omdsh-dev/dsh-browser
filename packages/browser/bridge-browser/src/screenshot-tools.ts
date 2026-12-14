@@ -16,7 +16,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { BridgeServer } from './server.ts'
+import type { BrowserGate } from './browser-gate.ts'
 
 /** The extension's screenshot wire payload. */
 interface ScreenshotImage {
@@ -41,13 +41,13 @@ const SUPPORTED_MEDIA_TYPES = new Set(['image/png', 'image/jpeg'])
  * Register `browser_screenshot` on `ctx.tools`.
  * @param ctx - Cordis context with the tools service; the optional
  *   `attachments` service stores the captured pixels.
- * @param bridge - the authenticated bridge server.
+ * @param gate - the browser slot shared with the MCP route.
  * @param options - resolved tool budgets.
  * @returns a disposer for the caller's effect to own.
  */
 export function registerScreenshotTool(
   ctx: Context,
-  bridge: BridgeServer,
+  gate: Pick<BrowserGate, 'callDsh'>,
   options: ScreenshotToolOptions,
 ): () => void {
   // exec → projected content for this execution, mirroring the MCP adapter's
@@ -57,10 +57,7 @@ export function registerScreenshotTool(
 
   const requestScreenshot = (exec: { agent?: unknown; signal: AbortSignal }, args: Record<string, unknown>): Promise<ScreenshotResult> => {
     const sessionId = exec.agent === undefined ? undefined : String((exec.agent as { id: unknown }).id)
-    const call = sessionId === undefined
-      ? bridge.requestTool('browser_screenshot', args, exec.signal, options.toolTimeoutMs)
-      : bridge.requestTool('browser_screenshot', args, exec.signal, options.toolTimeoutMs, sessionId)
-    return call as Promise<ScreenshotResult>
+    return gate.callDsh(sessionId, 'browser_screenshot', args, exec.signal, options.toolTimeoutMs) as Promise<ScreenshotResult>
   }
 
   const storeImage = async (image: ScreenshotImage): Promise<ImageAttachmentRef> => {

@@ -16,7 +16,7 @@ import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import type { BridgeServer } from './server.ts'
+import type { BrowserGate } from './browser-gate.ts'
 
 /** Options resolved from plugin config before tool registration. */
 export interface BrowserToolsOptions {
@@ -36,19 +36,18 @@ interface TextResult {
 /**
  * Build the shared dispatcher every browser tool (baseline and devtools) uses
  * to reach the extension: session-scoped when the Agent is known.
- * @param bridge - the authenticated bridge server.
+ * The gate is the only caller of `requestTool` for these tools.
+ * @param gate - the browser slot. DSH calls go through `callDsh`.
  * @param toolTimeoutMs - per-call budget.
  * @returns a dispatcher returning the canonical `{ text }` result.
  */
 export function createBrowserToolCall(
-  bridge: BridgeServer,
+  gate: Pick<BrowserGate, 'callDsh'>,
   toolTimeoutMs: number,
 ): (exec: Pick<ToolRunContext, 'agent' | 'signal'>, name: string, args: Record<string, unknown>) => Promise<TextResult> {
   return async (exec, name, args) => {
     const sessionId = exec.agent === undefined ? undefined : String(exec.agent.id)
-    const result = sessionId === undefined
-      ? await bridge.requestTool(name, args, exec.signal, toolTimeoutMs)
-      : await bridge.requestTool(name, args, exec.signal, toolTimeoutMs, sessionId)
+    const result = await gate.callDsh(sessionId, name, args, exec.signal, toolTimeoutMs)
     return normalizeTextResult(result, name)
   }
 }
@@ -109,17 +108,17 @@ export const BROWSER_TOOL_NAMES = [
  * forwards `exec.signal` into the bridge call (abort settles it).
  *
  * @param ctx - Cordis context with the tools service.
- * @param bridge - the authenticated bridge server.
+ * @param gate - the browser slot shared with the MCP route.
  * @param options - resolved tool budgets.
  * @returns disposers keyed by tool name.
  */
 export function registerBrowserTools(
   ctx: Context,
-  bridge: BridgeServer,
+  gate: Pick<BrowserGate, 'callDsh'>,
   options: BrowserToolsOptions,
 ): Map<string, () => void> {
   const disposers = new Map<string, () => void>()
-  const call = createBrowserToolCall(bridge, options.toolTimeoutMs)
+  const call = createBrowserToolCall(gate, options.toolTimeoutMs)
 
   for (const tool of defineTools(call, options)) {
     disposers.set(tool.name, ctx.tools.register(tool))
