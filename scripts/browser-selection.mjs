@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { constants, createReadStream, existsSync, openSync, readFileSync, statSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve, win32 } from 'node:path'
+import { isAbsolute, join, posix, resolve, win32 } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 
@@ -43,9 +43,9 @@ export function readBrowserPreference(filename, env = process.env) {
 
 export function browserCandidates(platform, env = process.env, home = homedir()) {
   if (platform === 'darwin') {
-    return ['/Applications', join(home, 'Applications')].flatMap(base => [
+    return ['/Applications', posix.join(home, 'Applications')].flatMap(base => [
       ['chrome', 'Google Chrome'], ['chrome', 'Google Chrome Canary'], ['edge', 'Microsoft Edge'], ['chromium', 'Chromium'],
-    ].map(([id, name]) => ({ ...browsers[id], path: join(base, `${name}.app`) })))
+    ].map(([id, name]) => ({ ...browsers[id], path: posix.join(base, `${name}.app`) })))
   }
   if (platform === 'win32') {
     return [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).flatMap(base => [
@@ -60,7 +60,7 @@ export function browserCandidates(platform, env = process.env, home = homedir())
       ['chrome', 'google-chrome'], ['chrome', 'google-chrome-stable'],
       ['edge', 'microsoft-edge'], ['edge', 'microsoft-edge-stable'],
       ['chromium', 'chromium'], ['chromium', 'chromium-browser'],
-    ].map(([id, name]) => ({ ...browsers[id], path: join(base, name) })))
+    ].map(([id, name]) => ({ ...browsers[id], path: posix.join(base, name) })))
   }
   throw new Error(`Unsupported browser platform: ${platform}`)
 }
