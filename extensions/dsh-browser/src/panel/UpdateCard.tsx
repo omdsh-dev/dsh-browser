@@ -3,6 +3,7 @@ import type { PanelCopy } from './strings.ts'
 import {
   checkForExtensionUpdate,
   checkoutInstallCommand,
+  extensionManagementUrl,
   managedInstallCommand,
   readExtensionInstallInfo,
   type ExtensionInstallInfo,
@@ -119,7 +120,7 @@ export function UpdateCard({ copy }: { copy: PanelCopy['update'] }): React.JSX.E
       {checkState.status === 'available' && (
         <div className="update-reload-reminder">
           <span className="update-reload-glyph" aria-hidden="true">↻</span>
-          <strong>{copy.reloadReminder}</strong>
+          <strong>{copy.reloadReminder(extensionManagementUrl())}</strong>
         </div>
       )}
       <div className="update-actions">

@@ -5,6 +5,7 @@ import {
   checkForExtensionUpdate,
   checkoutInstallCommand,
   compareExtensionVersions,
+  extensionManagementUrl,
   managedInstallCommand,
   parseExtensionInstallInfo,
   readExtensionInstallInfo,
@@ -14,6 +15,12 @@ import {
 } from '../src/panel/updates.ts'
 
 describe('extension update checks', () => {
+  it('uses the running browser extension management page', () => {
+    expect(extensionManagementUrl('Mozilla/5.0 Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0')).toBe('edge://extensions')
+    expect(extensionManagementUrl('Mozilla/5.0 Chrome/153.0.0.0 Safari/537.36')).toBe('chrome://extensions')
+    expect(extensionManagementUrl('Mozilla/5.0 Firefox/140.0')).toBe('about:debugging#/runtime/this-firefox')
+  })
+
   it('compares Chrome numeric versions component by component', () => {
     expect(compareExtensionVersions('0.2.0', '0.2')).toBe(0)
     expect(compareExtensionVersions('0.2.9', '0.10.0')).toBeLessThan(0)

@@ -100,6 +100,12 @@ export function managedInstallCommand(userAgent: string = navigator.userAgent): 
   return /windows/i.test(userAgent) ? WINDOWS_UPDATE_COMMAND : UPDATE_COMMAND
 }
 
+export function extensionManagementUrl(userAgent: string = navigator.userAgent): string {
+  if (/\bEdg\//i.test(userAgent)) return 'edge://extensions'
+  if (/\bFirefox\//i.test(userAgent)) return 'about:debugging#/runtime/this-firefox'
+  return 'chrome://extensions'
+}
+
 function versionParts(version: string): number[] {
   if (!/^\d+(?:\.\d+){0,3}$/.test(version)) throw new Error('invalid extension version')
   return version.split('.').map((part) => Number(part))

@@ -78,7 +78,7 @@ const MODIFIERS_PARAMETER = {
 }
 const TRUSTED_PARAMETER = {
   type: 'boolean' as const,
-  description: 'true forces real browser input (Chrome only, attaches the debugger); false forces the synthetic path; omit to let the browser choose.',
+  description: 'true forces real browser input (Chrome and Edge, attaches the debugger); false forces the synthetic path; omit to let the browser choose.',
 }
 
 /** The keys the extension accepts as wire action names (tool name == action name). */
@@ -314,7 +314,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
 
   const clipboard = (): ToolDefinition => defineTool({
     name: 'browser_clipboard',
-    description: 'Clipboard transfer. write puts text and optional rich HTML on the system clipboard. paste delivers a clipboard payload to the page: method=event dispatches a paste event (works everywhere, no system clipboard), method=system writes the payload and presses the platform paste shortcut (Chrome only). Prefer browser_type for plain text.',
+    description: 'Clipboard transfer. write puts text and optional rich HTML on the system clipboard. paste delivers a clipboard payload to the page: method=event dispatches a paste event (works everywhere, no system clipboard), method=system writes the payload and presses the platform paste shortcut (Chrome and Edge). Prefer browser_type for plain text.',
     parameters: {
       action: { type: 'string', required: true, enum: ['write', 'paste'], description: 'Write the system clipboard or paste into the page.' },
       text: { type: 'string', description: 'Plain-text payload; required for write and for event pastes.' },
@@ -331,7 +331,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
 
   const upload = (): ToolDefinition => defineTool({
     name: 'browser_upload',
-    description: 'Attach local files to an input[type=file] on the page. The browser process reads the paths; the extension never reads file content. Chrome only.',
+    description: 'Attach local files to an input[type=file] on the page. The browser process reads the paths; the extension never reads file content. Supported in Chrome and Edge.',
     parameters: {
       index: { type: 'number', description: 'File-input index from browser_snapshot.' },
       selector: { type: 'string', description: 'CSS selector of the file input.' },

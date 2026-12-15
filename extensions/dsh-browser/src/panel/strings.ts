@@ -169,7 +169,7 @@ export interface PanelCopy {
     availableManagedBody: string
     availableCheckoutBody: string
     availableUnknownBody: string
-    reloadReminder: string
+    reloadReminder: (url: string) => string
     loadingInstall: string
     managedInstall: string
     checkoutInstall: string
@@ -321,7 +321,7 @@ const EN: PanelCopy = {
     trustDevTools: 'Trust developer tools for this session',
     readFootnote: 'Esc to deny · You can disable automatic reading in Settings at any time',
     actionFootnote: 'Esc to deny · Temporary trust ends when the side panel closes · Typed content is never shown',
-    devToolsFootnote: 'Developer tools expose page internals and captured traffic. Trust here lasts until the side panel closes. Chrome blocks its own DevTools while this runs.',
+    devToolsFootnote: 'Developer tools expose page internals and captured traffic. Trust here lasts until the side panel closes. The browser blocks its own DevTools while this runs.',
   },
   tool: {
     running: 'Working on page',
@@ -392,7 +392,7 @@ const EN: PanelCopy = {
     title: 'Settings',
     language: 'Language',
     languageHelp: 'Language of the assistant panel and its notifications. Takes effect immediately.',
-    languageAuto: 'Automatic (follow Chrome)',
+    languageAuto: 'Automatic (follow browser)',
     languageEnglish: 'English',
     languageChinese: '中文',
     bridgeAddress: 'Bridge address',
@@ -421,7 +421,7 @@ const EN: PanelCopy = {
     unrestrictedBrowserAccess: 'Allow unrestricted browser control',
     unrestrictedBrowserAccessHelp: 'Let the model read every HTTP(S) page, inspect all open tab titles and URLs, and perform actions—including following and closing tabs—without confirmation. Browser-protected page content remains inaccessible.',
     allowDevTools: 'Allow developer tools',
-    allowDevToolsHelp: 'High privilege: lets the model inspect and modify page elements and CSS, run JavaScript in the page, and read captured network requests. Off by default, where every call asks for approval. Chrome cannot keep its own DevTools open on a tab while this is attached.',
+    allowDevToolsHelp: 'High privilege: lets the model inspect and modify page elements and CSS, run JavaScript in the page, and read captured network requests. Off by default, where every call asks for approval. The browser cannot keep its own DevTools open on a tab while this is attached.',
     devToolsUnsupported: 'Unavailable — this browser does not provide the debugger API.',
     devToolsOff: 'Off — every call asks for approval.',
     devToolsIdle: 'Enabled — the debugger attaches on the first call.',
@@ -492,7 +492,7 @@ const EN: PanelCopy = {
     availableManagedBody: 'Copy the managed update command and run it in Terminal.',
     availableCheckoutBody: 'Pull or switch to the revision you want in the original checkout, then rerun its installer.',
     availableUnknownBody: 'This copy predates install-source metadata. Use the same update flow you originally installed with; no command will be copied.',
-    reloadReminder: 'After updating, open chrome://extensions, find “dsh Browser Assistant,” click the rotating-arrow Reload button on its card, then restart dsh.',
+    reloadReminder: (url) => `After updating, open ${url}, find “dsh Browser Assistant,” click Reload on its card, then restart dsh.`,
     loadingInstall: 'Identifying install…',
     managedInstall: 'Managed install',
     checkoutInstall: 'Local checkout',
@@ -646,7 +646,7 @@ const ZH: PanelCopy = {
     trustDevTools: '本次会话信任开发者工具',
     readFootnote: 'Esc 拒绝 · 可随时在设置中关闭自动读取',
     actionFootnote: 'Esc 拒绝 · 关闭侧栏后临时信任失效 · 输入内容不会显示',
-    devToolsFootnote: '开发者工具会暴露页面内部结构与抓包内容。此处的信任在侧栏关闭后失效；附加期间 Chrome 自身无法在该标签页打开开发者工具。',
+    devToolsFootnote: '开发者工具会暴露页面内部结构与抓包内容。此处的信任在侧栏关闭后失效；附加期间浏览器自身无法在该标签页打开开发者工具。',
   },
   tool: {
     running: '正在操作页面',
@@ -717,7 +717,7 @@ const ZH: PanelCopy = {
     title: '设置',
     language: '界面语言',
     languageHelp: '助手侧栏与通知所用语言，切换后立即生效。',
-    languageAuto: '自动（跟随 Chrome）',
+    languageAuto: '自动（跟随浏览器）',
     languageEnglish: 'English',
     languageChinese: '中文',
     bridgeAddress: '桥地址',
@@ -746,7 +746,7 @@ const ZH: PanelCopy = {
     unrestrictedBrowserAccess: '允许模型完全控制浏览器',
     unrestrictedBrowserAccessHelp: '模型无需确认即可读取所有 HTTP(S) 页面、查看全部已打开标签页的标题和链接，并执行包括跟随、关闭标签页在内的所有操作。浏览器受保护页面的内容仍不可访问。',
     allowDevTools: '允许开发者工具',
-    allowDevToolsHelp: '高权限功能：允许模型查看并修改页面元素与 CSS、在页面中执行 JavaScript、读取已捕获的网络请求。默认关闭，关闭时每次调用都会弹出审批。附加调试器期间，Chrome 无法在同一标签页打开自带的开发者工具。',
+    allowDevToolsHelp: '高权限功能：允许模型查看并修改页面元素与 CSS、在页面中执行 JavaScript、读取已捕获的网络请求。默认关闭，关闭时每次调用都会弹出审批。附加调试器期间，浏览器无法在同一标签页打开自带的开发者工具。',
     devToolsUnsupported: '不可用 —— 当前浏览器未提供调试器 API。',
     devToolsOff: '已关闭 —— 每次调用都会请求审批。',
     devToolsIdle: '已开启 —— 首次调用时附加调试器。',
@@ -817,7 +817,7 @@ const ZH: PanelCopy = {
     availableManagedBody: '复制托管更新命令并在终端运行。',
     availableCheckoutBody: '请先在原 checkout 中 pull 或切换到目标 revision，再重新运行其中的安装脚本。',
     availableUnknownBody: '这个副本没有安装来源记录。请沿用最初的更新方式；这里不会复制可能覆盖来源的命令。',
-    reloadReminder: '更新完成后，打开 chrome://extensions，找到“dsh 浏览器助手”，点击卡片上的“重新加载”旋转箭头，然后重启 dsh。',
+    reloadReminder: (url) => `更新完成后，打开 ${url}，找到“dsh 浏览器助手”，点击卡片上的“重新加载”，然后重启 dsh。`,
     loadingInstall: '正在识别安装来源…',
     managedInstall: '托管安装',
     checkoutInstall: '本地 checkout',

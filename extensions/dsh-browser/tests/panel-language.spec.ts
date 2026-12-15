@@ -96,7 +96,7 @@ describe('panel UI language setting', () => {
     const select = await openSettings()
     expect(select.value).toBe('auto')
     expect([...select.options].map((option) => option.textContent)).toEqual([
-      'Automatic (follow Chrome)',
+      'Automatic (follow browser)',
       'English',
       '中文',
     ])
