@@ -66,7 +66,17 @@ async function verifyPanelTheme(page, scheme, selectors) {
     const luminance = relativeLuminance(panel.background.match(/[\d.]+/g).map(Number))
     return panel.scheme === scheme && (scheme === 'dark' ? luminance < 0.15 : luminance > 0.75)
   }, `${scheme} panel color scheme`)
-  const swatches = await page.evaluate(selectors => {
+  const swatches = await page.evaluate(async selectors => {
+    const targets = new Set()
+    for (const selector of selectors) {
+      const element = document.querySelector(selector)
+      if (!element) throw new Error(`Missing theme test element: ${selector}`)
+      for (let target = element; target; target = target.parentElement) targets.add(target)
+    }
+    // 等待被测元素及其背景祖先的真实 CSS 过渡完成，再读取最终颜色。
+    const transitions = [...targets].flatMap(element => element.getAnimations())
+      .filter(animation => animation instanceof CSSTransition)
+    await Promise.all(transitions.map(animation => animation.finished))
     const channels = color => color.match(/[\d.]+/g).map(Number)
     const background = element => {
       const [r, g, b, alpha = 1] = channels(getComputedStyle(element).backgroundColor)
