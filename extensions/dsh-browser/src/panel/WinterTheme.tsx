@@ -7,7 +7,7 @@
  * @module
  */
 
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import type { SeasonalThemePreference } from './seasonal-theme.ts'
 
 export interface SeasonalCopy {
@@ -543,11 +543,39 @@ export function SeasonalThemePanel({
   copy: SeasonalCopy
   onChange: (next: SeasonalThemePreference) => void
 }): React.JSX.Element {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([])
   const options: Array<{ value: SeasonalThemePreference; label: string }> = [
     { value: 'auto', label: copy.auto },
     { value: 'on', label: copy.on },
     { value: 'off', label: copy.off },
   ]
+
+  function handleKeyDown(index: number, event: React.KeyboardEvent<HTMLButtonElement>): void {
+    let nextIndex: number | null = null
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        nextIndex = (index + 1) % options.length
+        break
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        nextIndex = (index - 1 + options.length) % options.length
+        break
+      case 'Home':
+        nextIndex = 0
+        break
+      case 'End':
+        nextIndex = options.length - 1
+        break
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    const target = options[nextIndex]
+    if (target === undefined) return
+    onChange(target.value)
+    buttonRefs.current[nextIndex]?.focus()
+  }
+
   return (
     <section className="seasonal-theme-panel" aria-label={copy.title}>
       <span className="seasonal-theme-label">
@@ -555,16 +583,19 @@ export function SeasonalThemePanel({
         <strong>{copy.title}</strong>
       </span>
       <div className="seasonal-theme-segmented" role="radiogroup" aria-label={copy.title}>
-        {options.map((option) => {
+        {options.map((option, index) => {
           const checked = preference === option.value
           return (
             <button
               key={option.value}
+              ref={(el) => { buttonRefs.current[index] = el }}
               type="button"
               role="radio"
               aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
               className={checked ? 'is-active' : undefined}
               onClick={() => onChange(option.value)}
+              onKeyDown={(event) => handleKeyDown(index, event)}
             >
               {option.label}
             </button>

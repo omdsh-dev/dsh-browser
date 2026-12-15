@@ -115,6 +115,7 @@ describe('seasonal winter theme', () => {
       document.documentElement.removeAttribute('data-seasonal')
       localStorage.clear()
       setUiLocalePreference('auto')
+      vi.useRealTimers()
       vi.unstubAllGlobals()
       vi.restoreAllMocks()
     })
@@ -125,7 +126,7 @@ describe('seasonal winter theme', () => {
 
       expect(document.documentElement.dataset.seasonal).toBeUndefined()
       expect(document.querySelector('.composer-snow-ridge')).toBeNull()
-      expect(document.querySelector('.whale-santa-cap')).toBeNull()
+      expect(document.querySelector('.winter-whale-cap')).toBeNull()
 
       const settingsTrigger = document.querySelector<HTMLButtonElement>('.settings-trigger')
       expect(settingsTrigger).not.toBeNull()
@@ -133,12 +134,14 @@ describe('seasonal winter theme', () => {
 
       const radios = Array.from(document.querySelectorAll<HTMLButtonElement>('.seasonal-theme-panel [role="radio"]'))
       expect(radios.map((btn) => btn.textContent?.trim())).toEqual(['Auto', 'On', 'Off'])
+      expect(radios.map((btn) => btn.tabIndex)).toEqual([-1, -1, 0])
 
       const onButton = radios[1]!
       await act(async () => { onButton.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
 
       expect(set).toHaveBeenCalledWith({ [SEASONAL_THEME_STORAGE_KEY]: 'on' })
       expect(document.documentElement.dataset.seasonal).toBe('winter')
+      expect(radios.map((btn) => btn.tabIndex)).toEqual([-1, 0, -1])
 
       // Return to chat view and verify composer snow/frost + empty-state whale cap render
       const backButton = document.querySelector<HTMLButtonElement>('button[aria-label="Back to chat"]')
@@ -148,6 +151,72 @@ describe('seasonal winter theme', () => {
       expect(document.querySelector('.composer-frost-layer')).not.toBeNull()
       expect(document.querySelector('.winter-whale-cap.is-hero')).not.toBeNull()
       expect(document.querySelector('.winter-greeting')?.textContent).toContain('First snow, first tab.')
+    })
+
+    it('supports roving tabIndex and arrow/Home/End keyboard navigation in the radiogroup', async () => {
+      await loadSeasonalThemePreference()
+      await act(async () => { root.render(createElement(App)) })
+
+      const settingsTrigger = document.querySelector<HTMLButtonElement>('.settings-trigger')!
+      await act(async () => { settingsTrigger.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+
+      const radios = Array.from(document.querySelectorAll<HTMLButtonElement>('.seasonal-theme-panel [role="radio"]'))
+      // Starts on 'off' (index 2)
+      radios[2]!.focus()
+      expect(document.activeElement).toBe(radios[2])
+
+      // ArrowRight wraps around to 'auto' (index 0)
+      await act(async () => {
+        radios[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+      })
+      expect(document.activeElement).toBe(radios[0])
+      expect(radios[0]!.getAttribute('aria-checked')).toBe('true')
+      expect(radios.map((btn) => btn.tabIndex)).toEqual([0, -1, -1])
+
+      // ArrowRight moves to 'on' (index 1)
+      await act(async () => {
+        radios[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+      })
+      expect(document.activeElement).toBe(radios[1])
+      expect(document.documentElement.dataset.seasonal).toBe('winter')
+
+      // End moves to 'off' (index 2), Home moves back to 'auto' (index 0)
+      await act(async () => {
+        radios[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }))
+      })
+      expect(document.activeElement).toBe(radios[2])
+      expect(document.documentElement.dataset.seasonal).toBeUndefined()
+
+      await act(async () => {
+        radios[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+      })
+      expect(document.activeElement).toBe(radios[0])
+    })
+
+    it('refreshes Auto mode across local midnight and after panel resume', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 10, 30, 23, 59, 59, 0))
+      storageState[SEASONAL_THEME_STORAGE_KEY] = 'auto'
+      await loadSeasonalThemePreference()
+
+      await act(async () => { root.render(createElement(App)) })
+      expect(document.documentElement.dataset.seasonal).toBeUndefined()
+      expect(document.querySelector('.composer-snow-ridge')).toBeNull()
+
+      // Cross local midnight into December 1
+      await act(async () => {
+        vi.advanceTimersByTime(1500)
+      })
+      expect(document.documentElement.dataset.seasonal).toBe('winter')
+      expect(document.querySelector('.composer-snow-ridge')).not.toBeNull()
+
+      // Simulate machine sleeping past Jan 6 without timers firing, then resuming focus/visibility
+      vi.setSystemTime(new Date(2027, 0, 6, 9, 0, 0, 0))
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(document.documentElement.dataset.seasonal).toBeUndefined()
+      expect(document.querySelector('.composer-snow-ridge')).toBeNull()
     })
   })
 })
