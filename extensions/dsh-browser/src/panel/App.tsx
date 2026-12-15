@@ -35,6 +35,25 @@ import {
   stepUiScale,
   uiScaleAtLimit,
 } from './ui-scale.ts'
+import {
+  applySeasonalTheme,
+  getSeasonalThemePreference,
+  loadSeasonalThemePreference,
+  msUntilNextLocalMidnight,
+  resolveSeasonalTheme,
+  saveSeasonalThemePreference,
+  watchSeasonalThemePreference,
+  type ActiveSeasonalTheme,
+  type SeasonalThemePreference,
+} from './seasonal-theme.ts'
+import {
+  ComposerCornerFrost,
+  ComposerSnowRidge,
+  SeasonalThemePanel,
+  WinterEmptyStage,
+  WinterSnowSpout,
+  WinterWhaleCap,
+} from './WinterTheme.tsx'
 import { QuestionCard } from './QuestionCard.tsx'
 import { UpdateCard } from './UpdateCard.tsx'
 import { UninstallCard } from './UninstallCard.tsx'
@@ -335,8 +354,9 @@ function SettingsIcon(): React.JSX.Element {
 const WHALE_DANCES = ['spin', 'hop', 'sway', 'wiggle'] as const
 
 /** Empty-state mascot: hovering or clicking it (or the padding around it) plays a random dance. */
-function DancingWhale(): React.JSX.Element {
+function DancingWhale({ winter = false }: { winter?: boolean }): React.JSX.Element {
   const [dance, setDance] = useState<string | null>(null)
+  const [spoutKey, setSpoutKey] = useState(0)
   const lastDance = useRef<string | null>(null)
   const start = (): void => {
     if (dance !== null) return
@@ -344,11 +364,20 @@ function DancingWhale(): React.JSX.Element {
     const next = choices[Math.floor(Math.random() * choices.length)]
     lastDance.current = next
     setDance(next)
+    if (winter) setSpoutKey((count) => count + 1)
   }
   return (
     <span className="empty-logo" onMouseEnter={start} onClick={start}>
-      <img src={whaleUrl} alt="" className={dance === null ? undefined : `dance-${dance}`}
-        onAnimationEnd={() => setDance(null)} />
+      <span
+        className={dance === null ? 'whale-actor' : `whale-actor dance-${dance}`}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) setDance(null)
+        }}
+      >
+        <img src={whaleUrl} alt="" />
+        {winter && <WinterWhaleCap variant="hero" />}
+      </span>
+      {winter && <WinterSnowSpout burstKey={spoutKey} />}
     </span>
   )
 }
@@ -759,6 +788,14 @@ export function App(): React.JSX.Element {
   const [uiScale, setUiScale] = useState(DEFAULT_UI_SCALE)
   const uiScaleRef = useRef(DEFAULT_UI_SCALE)
   const uiScaleChosenRef = useRef(false)
+  const [seasonalPreference, setSeasonalPreference] = useState<SeasonalThemePreference>(
+    () => getSeasonalThemePreference(),
+  )
+  const [activeSeasonalTheme, setActiveSeasonalTheme] = useState<ActiveSeasonalTheme>(
+    () => resolveSeasonalTheme(seasonalPreference),
+  )
+  const seasonalChosenRef = useRef(false)
+  const isWinterTheme = activeSeasonalTheme === 'winter'
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
   const [tabAffinity, setTabAffinity] = useState<TabAffinityState | null>(null)
   const [trustedOriginInput, setTrustedOriginInput] = useState('')
@@ -933,6 +970,68 @@ export function App(): React.JSX.Element {
     saveUiLocalePreference(next)
     setLocalePreference(getUiLocalePreference())
     setLocale(getUiLocale())
+  }
+
+  useEffect(() => {
+    applySeasonalTheme(activeSeasonalTheme)
+  }, [activeSeasonalTheme])
+
+  useEffect(() => {
+    const syncPreference = (preference: SeasonalThemePreference): void => {
+      const resolved = resolveSeasonalTheme(preference)
+      setSeasonalPreference(preference)
+      setActiveSeasonalTheme(resolved)
+      applySeasonalTheme(resolved)
+    }
+    void loadSeasonalThemePreference().then((stored) => {
+      if (seasonalChosenRef.current) return
+      syncPreference(stored)
+    })
+    return watchSeasonalThemePreference((preference) => {
+      syncPreference(preference)
+    })
+  }, [])
+
+  useEffect(() => {
+    const refreshResolved = (): void => {
+      const resolved = resolveSeasonalTheme(seasonalPreference)
+      setActiveSeasonalTheme(resolved)
+      applySeasonalTheme(resolved)
+    }
+    refreshResolved()
+    if (seasonalPreference !== 'auto') return
+
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const scheduleMidnightRefresh = (): void => {
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        refreshResolved()
+        scheduleMidnightRefresh()
+      }, msUntilNextLocalMidnight())
+    }
+    const handleResume = (): void => {
+      if (document.visibilityState === 'hidden') return
+      refreshResolved()
+      scheduleMidnightRefresh()
+    }
+
+    scheduleMidnightRefresh()
+    document.addEventListener('visibilitychange', handleResume)
+    window.addEventListener('focus', handleResume)
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', handleResume)
+      window.removeEventListener('focus', handleResume)
+    }
+  }, [seasonalPreference])
+
+  function changeSeasonalTheme(next: SeasonalThemePreference): void {
+    seasonalChosenRef.current = true
+    const saved = saveSeasonalThemePreference(next)
+    const resolved = resolveSeasonalTheme(saved)
+    setSeasonalPreference(saved)
+    setActiveSeasonalTheme(resolved)
+    applySeasonalTheme(resolved)
   }
 
   // Settings: seed from storage, then let the panel own the form.
@@ -2567,6 +2666,11 @@ export function App(): React.JSX.Element {
         <TextSizePanel scale={uiScale} copy={copy}
           onStep={(direction) => changeUiScale(stepUiScale(uiScaleRef.current, direction))}
           onReset={() => changeUiScale(DEFAULT_UI_SCALE)} />
+        <SeasonalThemePanel
+          preference={seasonalPreference}
+          copy={copy.seasonal}
+          onChange={changeSeasonalTheme}
+        />
         <div className="settings-panel">
           <label>
             <span>{copy.settings.bridgeAddress}</span>
@@ -2973,12 +3077,23 @@ export function App(): React.JSX.Element {
             <a href={PROJECT_URL} target="_blank" rel="noreferrer noopener">{copy.app.starBannerAction}</a>
           </div>
           <div className="empty">
-            <DancingWhale />
+            {isWinterTheme ? (
+              <WinterEmptyStage greeting={copy.seasonal.greeting}>
+                <DancingWhale winter />
+              </WinterEmptyStage>
+            ) : (
+              <DancingWhale />
+            )}
           </div>
         </>)}
         {rows.map((row) => (
           <div key={row.seq} className={`row ${row.kind}`}>
-            {row.kind === 'assistant' && <span className="assistant-avatar"><img src={whaleUrl} alt={copy.app.assistant} /></span>}
+            {row.kind === 'assistant' && (
+              <span className="assistant-avatar">
+                <img src={whaleUrl} alt={copy.app.assistant} />
+                {isWinterTheme && <WinterWhaleCap variant="avatar" />}
+              </span>
+            )}
             {row.kind === 'tool'
               ? <ToolActivity row={row} copy={copy} />
               : <MessageBody row={row} sessionId={sessionRef.current ?? ''} api={api} copy={copy} />}
@@ -2986,13 +3101,19 @@ export function App(): React.JSX.Element {
         ))}
         {streamRow !== null && (
           <div className="row assistant" aria-live="polite">
-            <span className="assistant-avatar"><img src={whaleUrl} alt={copy.app.assistant} /></span>
+            <span className="assistant-avatar">
+              <img src={whaleUrl} alt={copy.app.assistant} />
+              {isWinterTheme && <WinterWhaleCap variant="avatar" />}
+            </span>
             <MessageBody row={streamRow} sessionId={sessionRef.current ?? ''} api={api} copy={copy} />
           </div>
         )}
         {working && streamRow === null && question === null && rows[rows.length - 1]?.status !== 'running' && (
           <div className="ai-progress" role="status" aria-label={copy.app.assistantWorking}>
-            <span className="assistant-avatar"><img src={whaleUrl} alt="" /></span>
+            <span className="assistant-avatar">
+              <img src={whaleUrl} alt="" />
+              {isWinterTheme && <WinterWhaleCap variant="avatar" />}
+            </span>
             <span className="progress-dots" aria-hidden="true"><i /><i /><i /></span>
             <span>{rows[rows.length - 1]?.kind === 'tool' ? copy.app.organizingResults : copy.app.thinking}</span>
           </div>
@@ -3074,22 +3195,25 @@ export function App(): React.JSX.Element {
             ) : null}
           </div>
         ) : null}
-        <div
-          className="composer-box"
-          onDragOver={(event) => {
-            if (event.dataTransfer.types.includes('Files')) event.preventDefault()
-          }}
-          onDrop={(event) => {
-            const files = [...event.dataTransfer.files].filter((file) => file.type.startsWith('image/'))
-            if (files.length === 0) return
-            event.preventDefault()
-            if (imageLimits === null) {
-              setError(copy.app.imageUnavailable)
-              return
-            }
-            void addImageFiles(files)
-          }}
-        >
+        <div className="composer-shell">
+          {isWinterTheme && <ComposerSnowRidge />}
+          <div
+            className="composer-box"
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+            }}
+            onDrop={(event) => {
+              const files = [...event.dataTransfer.files].filter((file) => file.type.startsWith('image/'))
+              if (files.length === 0) return
+              event.preventDefault()
+              if (imageLimits === null) {
+                setError(copy.app.imageUnavailable)
+                return
+              }
+              void addImageFiles(files)
+            }}
+          >
+            {isWinterTheme && <ComposerCornerFrost />}
           {selection !== null && (
             <SelectionQuote
               selection={{ ...selection, quote: selection.text }}
@@ -3217,6 +3341,7 @@ export function App(): React.JSX.Element {
                   || (input.trim() === '' && draftImages.length === 0 && selection === null)}
                 aria-label={copy.app.sendMessage}><SendIcon /></button>
             )}
+          </div>
           </div>
         </div>
         {state === 'connected' ? (

@@ -196,6 +196,13 @@ export interface PanelCopy {
     reset: string
     value: (percent: string) => string
   }
+  seasonal: {
+    title: string
+    auto: string
+    on: string
+    off: string
+    greeting: string
+  }
   app: {
     starBanner: string
     starBannerAction: string
@@ -511,6 +518,13 @@ const EN: PanelCopy = {
     larger: 'Larger text',
     reset: 'Reset',
     value: (percent) => `Text size ${percent}`,
+  },
+  seasonal: {
+    title: 'Seasonal theme',
+    auto: 'Auto',
+    on: 'On',
+    off: 'Off',
+    greeting: 'First snow, first tab.',
   },
   app: {
     starBanner: 'Find it useful?',
@@ -829,6 +843,13 @@ const ZH: PanelCopy = {
     larger: '放大字号',
     reset: '恢复默认',
     value: (percent) => `字号 ${percent}`,
+  },
+  seasonal: {
+    title: '季节限定主题',
+    auto: '自动',
+    on: '开启',
+    off: '关闭',
+    greeting: '初雪已至，从第一个标签页开始。',
   },
   app: {
     starBanner: '觉得好用？',
