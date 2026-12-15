@@ -188,46 +188,15 @@ function Test-ProfileDependency {
   return [bool]($parsed.dependencies.PSObject.Properties.Name -contains $PackageName)
 }
 
-function Get-BrowserPath {
-  <# Echoes the path to a local Chrome/Chromium executable, or $null when none is installed. #>
-  $candidates = New-Object System.Collections.Generic.List[string]
-  foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
-    if (-not $base) { continue }
-    $candidates.Add((Join-Path $base 'Google\Chrome\Application\chrome.exe'))
-    $candidates.Add((Join-Path $base 'Google\Chrome SxS\Application\chrome.exe'))
-    $candidates.Add((Join-Path $base 'Chromium\Application\chrome.exe'))
-  }
-  foreach ($candidate in $candidates) {
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
-  }
-
-  # Fallback: a browser installed outside those roots still registers an App Paths entry.
-  foreach ($hive in @('HKLM:', 'HKCU:')) {
-    foreach ($exe in @('chrome.exe', 'chromium.exe')) {
-      $key = "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$exe"
-      try {
-        $registered = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).'(default)'
-      } catch {
-        continue
-      }
-      if ($registered -and (Test-Path -LiteralPath $registered -PathType Leaf)) { return $registered }
-    }
-  }
-  return $null
+function Get-AvailableBrowser {
+  $result = & node (Join-Path $Root 'scripts\browser-selection.mjs') detect (Join-Path $DistDir 'install-info.json')
+  if ($LASTEXITCODE -ne 0) { throw 'Browser detection failed.' }
+  return ($result | ConvertFrom-Json)
 }
 
 function Start-ExtensionsPage {
-  param([string]$BrowserPath)
-
-  if (-not $BrowserPath) { return $false }
-  try {
-    # Start-Process returns as soon as the browser is launched, so the instructions below
-    # print immediately even on a first run that opens a brand new window.
-    Start-Process -FilePath $BrowserPath -ArgumentList 'chrome://extensions' | Out-Null
-    return $true
-  } catch {
-    return $false
-  }
+  param([Parameter(Mandatory = $true)]$Browser)
+  Start-Process -FilePath $Browser.path -ArgumentList $Browser.extensionsUrl | Out-Null
 }
 
 function Set-ClipboardText {
@@ -242,49 +211,44 @@ function Set-ClipboardText {
 }
 
 function Write-BrowserInstallHint {
+  if ($BrowserPreference -eq 'chromium') {
+    Write-Pair '请安装 Chromium，然后重新运行安装器。' 'Install Chromium, then rerun the installer.'
+    return
+  }
+  $package = if ($BrowserPreference -eq 'edge') { 'Microsoft.Edge' } else { 'Google.Chrome' }
+  $url = if ($BrowserPreference -eq 'edge') { 'https://www.microsoft.com/edge/download' } else { 'https://www.google.com/chrome/' }
   if (Test-Command 'winget') {
-    Write-Pair "请手动安装：winget install --id Google.Chrome --exact" "Install it manually: winget install --id Google.Chrome --exact"
+    Write-Pair "请手动安装：winget install --id $package --exact" "Install it manually: winget install --id $package --exact"
   } else {
-    Write-Pair "请手动安装 Google Chrome：https://www.google.com/chrome/" "Install Google Chrome manually: https://www.google.com/chrome/"
+    Write-Pair "请手动安装浏览器：$url" "Install the browser manually: $url"
   }
 }
 
 function Install-Browser {
-  if (-not (Test-Command 'winget')) {
-    Write-Pair "未找到 winget，无法自动安装。" "winget was not found, so the browser cannot be installed automatically."
-    Write-BrowserInstallHint
-    return
-  }
-  $previousPreference = $ErrorActionPreference
-  $ErrorActionPreference = 'Continue'
-  try {
-    & winget install --id Google.Chrome --exact --silent --accept-package-agreements --accept-source-agreements 2>&1 | Out-Null
-  } catch {
-    Write-Pair "自动安装过程中出错。" "The automatic installation reported an error."
-  } finally {
-    $ErrorActionPreference = $previousPreference
-  }
+  Assert-Command 'winget' '未找到 winget，请手动安装浏览器。' 'winget was not found; install the browser manually.'
+  if ($BrowserPreference -eq 'chromium') { throw 'Install Chromium manually, then rerun the installer.' }
+  $package = if ($BrowserPreference -eq 'edge') { 'Microsoft.Edge' } else { 'Google.Chrome' }
+  & winget install --id $package --exact --silent --accept-package-agreements --accept-source-agreements
+  if ($LASTEXITCODE -ne 0) { throw "Browser installation failed ($LASTEXITCODE)." }
 }
 
 function Confirm-Browser {
-  if (Get-BrowserPath) { return $true }
+  if (@(Get-AvailableBrowser).Count -gt 0) { return }
 
-  Write-Pair "未检测到 Chrome/Chromium 浏览器。" "No Chrome/Chromium browser was detected."
+  Write-Pair "未检测到所选浏览器（$BrowserPreference）。" "No browser matching $BrowserPreference was detected."
 
   # Installing a browser is a surprising side effect for a one-line installer, so it stays
   # opt-in, exactly as scripts/install.sh does on Linux and macOS.
   if ($env:DSH_INSTALL_BROWSER -ne '1') {
     Write-BrowserInstallHint
     Write-Pair "安装后重新运行本脚本；或设置 DSH_INSTALL_BROWSER=1 让脚本尝试自动安装。" "Install it and rerun this script, or set DSH_INSTALL_BROWSER=1 to let the installer attempt it."
-    return $false
+    Stop-Install '请安装浏览器后重新运行安装器。' 'Install a browser before rerunning the installer.'
   }
 
   Write-Pair "DSH_INSTALL_BROWSER=1，尝试自动安装……" "DSH_INSTALL_BROWSER=1 is set; attempting to install…"
   Install-Browser
 
-  if (Get-BrowserPath) { return $true }
-  Write-Pair "自动安装未完成，本次安装会继续，但需要你手动安装浏览器后再加载扩展。" "Automatic browser installation did not complete; continuing, but install a browser manually before loading the extension."
-  return $false
+  if (@(Get-AvailableBrowser).Count -eq 0) { throw 'The installed browser was not found.' }
 }
 
 function Invoke-Quiet {
@@ -523,6 +487,14 @@ if (-not (($ParsedNodeVersion.Major -eq 24 -and $ParsedNodeVersion -ge [version]
   Stop-Install "需要 Node.js ^24.22.3 或 >=26.13.1。" "Node.js ^24.22.3 or >=26.13.1 is required."
 }
 
+$DistDir = Join-Path $DshHomeDir 'browser-extension'
+$BrowserPreference = & node (Join-Path $Root 'scripts\browser-selection.mjs') preference (Join-Path $DistDir 'install-info.json')
+if ($LASTEXITCODE -ne 0) { throw 'Reading browser preference failed.' }
+Confirm-Browser
+$BrowserJson = & node (Join-Path $Root 'scripts\browser-selection.mjs') select (Join-Path $DistDir 'install-info.json')
+if ($LASTEXITCODE -ne 0) { throw 'Browser selection failed.' }
+$Browser = $BrowserJson | ConvertFrom-Json
+
 Write-Step 1 "构建浏览器桥" "Build the browser bridge"
 Invoke-Quiet -WorkingDirectory $Root -Command 'pnpm' -Arguments @('install', '--frozen-lockfile') `
   -FailZh "依赖安装失败。" -FailEn "Dependency installation failed."
@@ -578,20 +550,18 @@ $ProfileJson = ($ProfileManifest | ConvertTo-Json -Depth 20) + "`n"
   $ProfileJson,
   (New-Object System.Text.UTF8Encoding $false))
 
-Write-Step 3 "构建 Chrome 扩展" "Build the Chrome extension"
+Write-Step 3 "构建浏览器扩展" "Build the browser extension"
 Invoke-Quiet -WorkingDirectory $Root -Command 'pnpm' -Arguments @('--filter', 'dsh-browser-extension', 'run', 'build') `
   -FailZh "扩展构建失败。" -FailEn "The extension build failed."
 
-Write-Step 4 "准备扩展并打开 Chrome" "Prepare the extension and open Chrome"
-Confirm-Browser | Out-Null
-$DistDir = Join-Path $DshHomeDir 'browser-extension'
+Write-Step 4 "准备扩展并打开 $($Browser.name)" "Prepare the extension and open $($Browser.name)"
 $IsUpdate = Test-Path -LiteralPath (Join-Path $DistDir 'manifest.json') -PathType Leaf
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 Sync-Directory -Source (Join-Path $Ext 'dist') -Destination $DistDir
 
 $InstallMode = if (Test-Path -LiteralPath (Join-Path $Root '.managed-by-install-sh') -PathType Leaf) { 'managed' } else { 'checkout' }
 & node (Join-Path $Root 'scripts\write-install-info.mjs') `
-  (Join-Path $DistDir 'install-info.json') $InstallMode $Root $DshHomeDir
+  (Join-Path $DistDir 'install-info.json') $InstallMode $Root $DshHomeDir $Browser.id $Browser.path
 if ($LASTEXITCODE -ne 0) { Stop-Install '写入安装信息失败。' 'Writing install metadata failed.' }
 
 Write-Step 5 "安装原生消息宿主" "Install the native messaging host"
@@ -601,38 +571,31 @@ if (Install-NativeMessagingHost -Root $Root -ExtensionDir $DistDir -DshHome $Dsh
 }
 
 $ClipboardReady = Set-ClipboardText $DistDir
-$ChromeOpened = Start-ExtensionsPage (Get-BrowserPath)
+Start-ExtensionsPage $Browser
 
 Write-Host ''
-if (-not $ChromeOpened) {
-  Write-Pair "无法自动打开 Chrome，请手动打开浏览器并在地址栏输入 chrome://extensions。" "Could not open Chrome automatically; open the browser and type chrome://extensions in the address bar."
-}
 # PowerShell treats the typographic quotes “ ” as string delimiters, so every message that
 # contains them has to use single-quoted literals or it splits into extra arguments.
 if ($IsUpdate) {
   Write-Pair "检测到已有扩展目录，文件已安全更新。" "Existing extension directory detected; its files were updated safely."
-  Write-Pair "打开 Google Chrome（注意不是 Edge/Firefox）：" "Open Google Chrome (not Edge/Firefox):"
+  Write-Pair "打开 $($Browser.name)：" "Open $($Browser.name):"
   Write-Host ''
-  Write-Pair "    地址栏输入 chrome://extensions" "    Type chrome://extensions in the address bar"
+  Write-Pair "    地址栏输入 $($Browser.extensionsUrl)" "    Type $($Browser.extensionsUrl) in the address bar"
   Write-Host ''
   Write-Pair '如果页面上已有“dsh 浏览器助手”卡片：' 'If the “dsh Browser Assistant” card is already listed:'
   Write-Pair '  点击卡片上的“重新加载”按钮，让扩展加载新文件。' '  Click “Reload” on that card so it picks up the updated files.'
   Write-Host ''
   Write-Pair "如果没有该卡片（例如从未加载过）：" "If the card is not listed (e.g. it was never loaded):"
-  Write-Pair '  打开右上角 “开发者模式”' '  Enable “Developer mode” in the upper-right corner'
-  Write-Pair '  点左上角 “加载已解压的扩展程序”' '  Click “Load unpacked” in the upper-left corner'
+  Write-Pair '  开启“开发者模式”' '  Enable “Developer mode”'
+  Write-Pair '  点击“加载已解压的扩展程序”' '  Click “Load unpacked”'
   Write-Pair "  选择这个目录：" "  Select this directory:"
   Write-Host ("   {0}" -f $DistDir)
   Write-Host ''
   Write-Pair '出现 “dsh 浏览器助手” 卡片即成功。' 'When the “dsh Browser Assistant” card appears, it is loaded.'
 } else {
-  if ($ChromeOpened) {
-    Write-Pair "Chrome 扩展管理页已打开，请完成以下操作：" "Chrome Extensions is open. Complete these steps:"
-  } else {
-    Write-Pair "请在 Chrome 扩展管理页完成以下操作：" "Complete these steps on the Chrome Extensions page:"
-  }
+  Write-Pair "$($Browser.name) 扩展管理页已打开，请完成以下操作：" "$($Browser.name) Extensions is open. Complete these steps:"
   Write-Host ''
-  Write-Pair '1. 开启右上角的“开发者模式”' 'Enable “Developer mode” in the upper-right corner'
+  Write-Pair '1. 开启“开发者模式”' 'Enable “Developer mode”'
   Write-Pair '2. 点击“加载已解压的扩展程序”' 'Click “Load unpacked”'
   if ($ClipboardReady) {
     Write-Pair "3. 在路径栏粘贴以下路径（已复制到剪贴板）：" "Paste this path into the folder picker's address bar (already copied):"

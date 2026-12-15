@@ -69,7 +69,7 @@ export async function validateBrowserPath(browser, platform = process.platform) 
   browserPath(browser.path)
   let executable = browser.path
   if (platform === 'darwin' && browser.path.endsWith('.app')) {
-    const name = browser.path.slice(browser.path.lastIndexOf('/') + 1, -4)
+    const name = execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', join(browser.path, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim()
     executable = join(browser.path, 'Contents', 'MacOS', name)
   }
   if (!statSync(executable).isFile()) throw new Error(`Not a browser executable: ${executable}`)
@@ -82,6 +82,12 @@ export async function detectBrowsers(preference = null) {
     return [await validateBrowserPath({ ...browsers[preference.id], path: preference.path })]
   }
   const candidates = browserCandidates(process.platform)
+  if (process.platform === 'darwin') {
+    for (const [id, bundle] of [['chrome', 'com.google.Chrome'], ['chrome', 'com.google.Chrome.canary'], ['edge', 'com.microsoft.edgemac'], ['chromium', 'org.chromium.Chromium']]) {
+      const output = execFileSync('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == "${bundle}"`], { encoding: 'utf8' })
+      candidates.push(...output.split('\n').filter(Boolean).map(path => ({ ...browsers[id], path })))
+    }
+  }
   if (process.platform === 'win32') {
     // 使用 PowerShell 输出 JSON，保留注册表中的 Unicode 和空格路径。
     const source = `$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; $items = @(foreach ($hive in @('HKCU', 'HKLM')) {

@@ -86,78 +86,36 @@ copy_to_clipboard() {
   return 1
 }
 
-# Echoes a launch target for the local Chrome/Chromium install: on macOS an app bundle path
-# or a LaunchServices app name (both accepted by `open -a`), on Linux an executable on PATH.
-find_browser_target() {
-  local name
-
-  if is_macos; then
-    local dir app
-    for dir in "/Applications" "$HOME/Applications"; do
-      for name in "Google Chrome" "Google Chrome Canary" "Chromium"; do
-        app="$dir/$name.app"
-        if [ -x "$app/Contents/MacOS/$name" ]; then
-          printf '%s\n' "$app"
-          return 0
-        fi
-      done
-    done
-
-    # Fallback: recognize apps registered with LaunchServices in non-standard locations.
-    for name in "Google Chrome" "Google Chrome Canary" "Chromium"; do
-      if open -Ra "$name" >/dev/null 2>&1; then
-        printf '%s\n' "$name"
-        return 0
-      fi
-    done
-    return 1
-  fi
-
-  for name in google-chrome google-chrome-stable chromium chromium-browser; do
-    if command -v "$name" >/dev/null 2>&1; then
-      printf '%s\n' "$name"
-      return 0
-    fi
-  done
-  return 1
-}
-
-open_chrome_extensions() {
-  local url="chrome://extensions"
-  local target
+open_extensions_page() {
   local pid
-
-  target="$(find_browser_target)" || target=""
-
+  BROWSER_OPENED=0
   if is_macos; then
-    if [ -n "$target" ]; then
-      open -a "$target" "$url" >/dev/null 2>&1 && return 0
-    fi
-    open -b com.google.Chrome "$url" >/dev/null 2>&1 && return 0
-    return 1
+    open -a "$BROWSER_PATH" "$BROWSER_URL"
+    BROWSER_OPENED=1
+    return
   fi
 
-  has_display || return 1
-  if [ -n "$target" ]; then
-    # Launch detached: a first run starts a foreground browser process that would otherwise
-    # block the installer until the user quits it.
-    "$target" "$url" >/dev/null 2>&1 </dev/null &
-    pid=$!
-    # Forwarding the URL to a running instance exits almost immediately; a fresh window keeps
-    # running. Wait briefly so a browser that fails to start is reported as such.
-    sleep 1
-    if kill -0 "$pid" 2>/dev/null; then
-      return 0
-    fi
-    wait "$pid" && return 0
-  fi
-  if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$url" >/dev/null 2>&1 </dev/null && return 0
-  fi
-  return 1
+  if ! has_display; then return; fi
+  "$BROWSER_PATH" "$BROWSER_URL" </dev/null &
+  pid=$!
+  sleep 1
+  if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; fi
+  BROWSER_OPENED=1
 }
 
 print_browser_install_hint() {
+  if [ "$BROWSER_PREFERENCE" = "edge" ]; then
+    print_pair "请安装 Microsoft Edge：https://www.microsoft.com/edge/download" "Install Microsoft Edge: https://www.microsoft.com/edge/download"
+    return
+  fi
+  if [ "$BROWSER_PREFERENCE" = "chrome" ]; then
+    print_pair "请安装 Google Chrome：https://www.google.com/chrome/" "Install Google Chrome: https://www.google.com/chrome/"
+    return
+  fi
+  if [ "$BROWSER_PREFERENCE" = "chromium" ] && is_macos; then
+    print_pair "请手动安装：brew install --cask chromium" "Install it manually: brew install --cask chromium"
+    return
+  fi
   if is_macos; then
     if command -v brew >/dev/null 2>&1; then
       print_pair "请手动安装：brew install --cask google-chrome" "Install it manually: brew install --cask google-chrome"
@@ -181,66 +139,71 @@ print_browser_install_hint() {
 
 install_browser() {
   local sudo_cmd=""
+  local package="chromium"
 
   if is_macos; then
-    if command -v brew >/dev/null 2>&1; then
-      brew install --cask google-chrome || true
-    else
-      print_browser_install_hint
-    fi
-    return 0
+    require_command brew "未找到 Homebrew，请手动安装浏览器。" "Homebrew was not found; install the browser manually."
+    case "$BROWSER_PREFERENCE" in
+      edge) package="microsoft-edge" ;;
+      chromium) package="chromium" ;;
+      *) package="google-chrome" ;;
+    esac
+    brew install --cask "$package"
+    return
   fi
 
   if [ "$(id -u)" -ne 0 ]; then
     if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
       sudo_cmd="sudo"
     else
-      print_pair "需要管理员权限才能安装浏览器。" "Administrator rights are required to install a browser."
-      print_browser_install_hint
-      return 0
+      fail_pair "需要管理员权限才能安装浏览器。" "Administrator rights are required to install a browser."
     fi
   fi
 
+  case "$BROWSER_PREFERENCE" in
+    edge) package="microsoft-edge-stable" ;;
+    chrome) package="google-chrome-stable" ;;
+  esac
   if command -v apt-get >/dev/null 2>&1; then
-    $sudo_cmd apt-get update || true
-    $sudo_cmd apt-get install -y chromium-browser || $sudo_cmd apt-get install -y chromium || true
+    $sudo_cmd apt-get update
+    if [ "$package" = "chromium" ] && apt-cache show chromium-browser >/dev/null 2>&1; then package="chromium-browser"; fi
+    $sudo_cmd apt-get install -y "$package"
   elif command -v dnf >/dev/null 2>&1; then
-    $sudo_cmd dnf install -y chromium || true
+    $sudo_cmd dnf install -y "$package"
   elif command -v yum >/dev/null 2>&1; then
-    $sudo_cmd yum install -y chromium || true
+    $sudo_cmd yum install -y "$package"
   elif command -v zypper >/dev/null 2>&1; then
-    $sudo_cmd zypper --non-interactive install chromium || true
+    $sudo_cmd zypper --non-interactive install "$package"
   elif command -v pacman >/dev/null 2>&1; then
-    $sudo_cmd pacman -S --noconfirm chromium || true
+    $sudo_cmd pacman -S --noconfirm "$package"
   else
-    print_browser_install_hint
+    fail_pair "未找到支持的软件包管理器，请手动安装浏览器。" "No supported package manager was found; install the browser manually."
   fi
   return 0
 }
 
-ensure_chrome() {
-  if find_browser_target >/dev/null 2>&1; then
+ensure_browser() {
+  local available
+  available="$(node "$ROOT/scripts/browser-selection.mjs" detect "$DIST_DIR/install-info.json")"
+  if [ "$available" != "[]" ]; then
     return 0
   fi
 
-  print_pair "未检测到 Chrome/Chromium 浏览器。" "No Chrome/Chromium browser was detected."
+  print_pair "未检测到所选浏览器（$BROWSER_PREFERENCE）。" "No browser matching $BROWSER_PREFERENCE was detected."
 
   # Installing a browser system-wide is a surprising side effect for a one-line installer,
   # so it stays opt-in and never runs sudo on its own.
   if [ "${DSH_INSTALL_BROWSER:-0}" != "1" ]; then
     print_browser_install_hint
     print_pair "安装后重新运行本脚本；或设置 DSH_INSTALL_BROWSER=1 让脚本尝试自动安装。" "Install it and rerun this script, or set DSH_INSTALL_BROWSER=1 to let the installer attempt it."
-    return 1
+    fail_pair "请安装浏览器后重新运行安装器。" "Install a browser before rerunning the installer."
   fi
 
   print_pair "DSH_INSTALL_BROWSER=1，尝试自动安装……" "DSH_INSTALL_BROWSER=1 is set; attempting to install…"
   install_browser
 
-  if find_browser_target >/dev/null 2>&1; then
-    return 0
-  fi
-  print_pair "自动安装未完成，本次安装会继续，但需要你手动安装浏览器后再加载扩展。" "Automatic browser installation did not complete; continuing, but install a browser manually before loading the extension."
-  return 1
+  available="$(node "$ROOT/scripts/browser-selection.mjs" detect "$DIST_DIR/install-info.json")"
+  [ "$available" != "[]" ] || fail_pair "未找到已安装的浏览器。" "The installed browser was not found."
 }
 
 cleanup_bootstrap() {
@@ -320,6 +283,17 @@ node -e 'const [major, minor, patch] = process.versions.node.split(".").map(Numb
   fail_pair "需要 Node.js ^24.22.3 或 >=26.13.1。" "Node.js ^24.22.3 or >=26.13.1 is required."
 require_command rsync "未找到 rsync；请先安装 rsync。" "rsync was not found; install rsync first."
 
+DIST_DIR="$DSH_HOME_DIR/browser-extension"
+BROWSER_PREFERENCE="$(node "$ROOT/scripts/browser-selection.mjs" preference "$DIST_DIR/install-info.json")"
+ensure_browser
+BROWSER_SELECTION="$(node "$ROOT/scripts/browser-selection.mjs" select "$DIST_DIR/install-info.json" lines)"
+{
+  IFS= read -r BROWSER_ID
+  IFS= read -r BROWSER_NAME
+  IFS= read -r BROWSER_PATH
+  IFS= read -r BROWSER_URL
+} <<< "$BROWSER_SELECTION"
+
 print_step 1 "构建浏览器桥" "Build the browser bridge"
 (cd "$ROOT" && pnpm install --frozen-lockfile >/dev/null 2>&1)
 (cd "$ROOT" && pnpm --filter @yuxianglin/dsh-bridge-browser run build >/dev/null 2>&1)
@@ -330,12 +304,10 @@ if profile_has_dependency "$WEB_PROFILE_MANIFEST" "$LEGACY_PLUGIN"; then
 fi
 (cd "$ROOT" && pnpm exec dsh plugin --profile web add -w "@yuxianglin/dsh-bridge-browser@link:$PLUGIN" >/dev/null)
 
-print_step 3 "构建 Chrome 扩展" "Build the Chrome extension"
+print_step 3 "构建浏览器扩展" "Build the browser extension"
 (cd "$ROOT" && pnpm --filter dsh-browser-extension run build >/dev/null 2>&1)
 
-print_step 4 "准备扩展并打开 Chrome" "Prepare the extension and open Chrome"
-ensure_chrome || true
-DIST_DIR="$DSH_HOME_DIR/browser-extension"
+print_step 4 "准备扩展并打开 $BROWSER_NAME" "Prepare the extension and open $BROWSER_NAME"
 if [ -f "$DIST_DIR/manifest.json" ]; then
   IS_UPDATE=1
 else
@@ -349,46 +321,42 @@ else
   INSTALL_MODE="checkout"
 fi
 node "$ROOT/scripts/write-install-info.mjs" \
-  "$DIST_DIR/install-info.json" "$INSTALL_MODE" "$ROOT" "$DSH_HOME_DIR"
+  "$DIST_DIR/install-info.json" "$INSTALL_MODE" "$ROOT" "$DSH_HOME_DIR" "$BROWSER_ID" "$BROWSER_PATH"
 if copy_to_clipboard "$DIST_DIR"; then
   CLIPBOARD_READY=1
 else
   CLIPBOARD_READY=0
 fi
 
-if open_chrome_extensions; then
-  CHROME_OPENED=1
-else
-  CHROME_OPENED=0
-fi
+open_extensions_page
 printf '\n'
-if [ "$CHROME_OPENED" -ne 1 ]; then
-  print_pair "无法自动打开 Chrome，请手动打开浏览器并在地址栏输入 chrome://extensions。" "Could not open Chrome automatically; open the browser and type chrome://extensions in the address bar."
+if [ "$BROWSER_OPENED" -ne 1 ]; then
+  print_pair "请打开 $BROWSER_NAME，并在地址栏输入 $BROWSER_URL。" "Open $BROWSER_NAME and type $BROWSER_URL in the address bar."
 fi
 if [ "$IS_UPDATE" -eq 1 ]; then
   print_pair "检测到已有扩展目录，文件已安全更新。" "Existing extension directory detected; its files were updated safely."
-  print_pair "打开 Google Chrome（注意不是 Edge/Firefox）：" "Open Google Chrome (not Edge/Firefox):"
+  print_pair "打开 $BROWSER_NAME：" "Open $BROWSER_NAME:"
   printf '\n'
-  print_pair "    地址栏输入 chrome://extensions" "    Type chrome://extensions in the address bar"
+  print_pair "    地址栏输入 $BROWSER_URL" "    Type $BROWSER_URL in the address bar"
   printf '\n'
   print_pair "如果页面上已有“dsh 浏览器助手”卡片：" "If the “dsh Browser Assistant” card is already listed:"
   print_pair "  点击卡片上的“重新加载”按钮，让扩展加载新文件。" "  Click “Reload” on that card so it picks up the updated files."
   printf '\n'
   print_pair "如果没有该卡片（例如从未加载过）：" "If the card is not listed (e.g. it was never loaded):"
-  print_pair "  打开右上角 “开发者模式”" "  Enable “Developer mode” in the upper-right corner"
-  print_pair "  点左上角 “加载已解压的扩展程序”" "  Click “Load unpacked” in the upper-left corner"
+  print_pair "  开启“开发者模式”" "  Enable “Developer mode”"
+  print_pair "  点击“加载已解压的扩展程序”" "  Click “Load unpacked”"
   print_pair "  选择这个目录：" "  Select this directory:"
   printf '   %s\n' "$DIST_DIR"
   printf '\n'
   print_pair "出现 “dsh 浏览器助手” 卡片即成功。" "When the “dsh Browser Assistant” card appears, it is loaded."
 else
-  if [ "$CHROME_OPENED" -eq 1 ]; then
-    print_pair "Chrome 扩展管理页已打开，请完成以下操作：" "Chrome Extensions is open. Complete these steps:"
+  if [ "$BROWSER_OPENED" -eq 1 ]; then
+    print_pair "$BROWSER_NAME 扩展管理页已打开，请完成以下操作：" "$BROWSER_NAME Extensions is open. Complete these steps:"
   else
-    print_pair "请在 Chrome 扩展管理页完成以下操作：" "Complete these steps on the Chrome Extensions page:"
+    print_pair "请在 $BROWSER_NAME 扩展管理页完成以下操作：" "Complete these steps on the $BROWSER_NAME Extensions page:"
   fi
   printf '\n'
-  print_pair "1. 开启右上角的“开发者模式”" "Enable “Developer mode” in the upper-right corner"
+  print_pair "1. 开启“开发者模式”" "Enable “Developer mode”"
   print_pair "2. 点击“加载已解压的扩展程序”" "Click “Load unpacked”"
   if is_macos; then
     if [ "$CLIPBOARD_READY" -eq 1 ]; then

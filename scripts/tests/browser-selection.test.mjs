@@ -72,3 +72,24 @@ test('discovers installed browsers with their actual launch paths', async () => 
   }
   if (process.env.CI && process.platform === 'win32') assert.ok(available.some(browser => browser.id === 'edge'))
 })
+
+test('the installer CLI selects and remembers a detected browser', async () => {
+  const available = await detectBrowsers()
+  for (const browser of available) {
+    const env = { ...process.env, DSH_BROWSER: browser.id }
+    delete env.DSH_BROWSER_PATH
+    const filename = join(run, `${browser.id}-install-info.json`)
+    const select = spawnSync(process.execPath, [join(root, 'scripts', 'browser-selection.mjs'), 'select', filename], { env, encoding: 'utf8' })
+    if (select.error) throw select.error
+    assert.equal(select.status, 0, select.stderr)
+    assert.deepEqual(JSON.parse(select.stdout), browser)
+    const write = spawnSync(process.execPath, [join(root, 'scripts', 'write-install-info.mjs'), filename, 'managed', root, run, browser.id, browser.path], { encoding: 'utf8' })
+    if (write.error) throw write.error
+    assert.equal(write.status, 0, write.stderr)
+    delete env.DSH_BROWSER
+    const update = spawnSync(process.execPath, [join(root, 'scripts', 'browser-selection.mjs'), 'select', filename, 'lines'], { env, encoding: 'utf8' })
+    if (update.error) throw update.error
+    assert.equal(update.status, 0, update.stderr)
+    assert.deepEqual(update.stdout.trimEnd().split('\n'), [browser.id, browser.name, browser.path, browser.extensionsUrl])
+  }
+})

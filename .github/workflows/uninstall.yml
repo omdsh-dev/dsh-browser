@@ -28,6 +28,7 @@ jobs:
           run_install: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:security
+      - run: pnpm test:install
       - run: pnpm --filter dsh-browser-extension build
       - run: pnpm test:uninstall
         timeout-minutes: 8
