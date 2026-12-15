@@ -629,11 +629,19 @@ textarea:focus-visible {
 }
 
 .empty-logo {
+  position: relative;
   display: block;
   /* Padding widens the hover zone; the negative margin keeps the layout unchanged. */
   margin: -22px;
   padding: 22px;
   cursor: pointer;
+}
+
+.whale-actor {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
 }
 
 .empty-logo img {
@@ -643,15 +651,19 @@ textarea:focus-visible {
   object-fit: contain;
 }
 
-.empty-logo img[class^="dance-"] {
+.whale-actor[class*="dance-"] {
   animation-duration: 0.9s;
   animation-timing-function: ease-in-out;
+}
+
+.whale-actor.dance-wiggle {
+  animation-duration: 0.7s;
 }
 
 .dance-spin { animation-name: whale-spin; }
 .dance-hop { animation-name: whale-hop; }
 .dance-sway { animation-name: whale-sway; }
-.dance-wiggle { animation-name: whale-wiggle; animation-duration: 0.7s; }
+.dance-wiggle { animation-name: whale-wiggle; }
 
 @keyframes whale-spin {
   from { transform: rotate(0) scale(1); }
@@ -684,7 +696,7 @@ textarea:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .empty-logo img[class^="dance-"] { animation: none; }
+  .whale-actor[class*="dance-"] { animation: none; }
 }
 
 .row {
@@ -731,6 +743,7 @@ textarea:focus-visible {
 }
 
 .assistant-avatar {
+  position: relative;
   display: grid;
   width: 27px;
   height: 27px;
@@ -1412,13 +1425,23 @@ textarea:focus-visible {
   background: var(--canvas);
 }
 
+.composer-shell {
+  position: relative;
+}
+
 .composer-box {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 17px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color 180ms ease, box-shadow 220ms ease;
+}
+
+.composer-box > :not(.composer-frost-layer) {
+  position: relative;
+  z-index: 1;
 }
 
 .composer-box:focus-within {
@@ -3693,5 +3716,503 @@ textarea:focus-visible {
   .setting-toggle-control {
     border-color: var(--line-strong);
     background: var(--line);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Winter Seasonal Theme (`:root[data-seasonal="winter"]`)
+   Crafted with translucent frost masks, sculpted snow contours, optical cap
+   sizing, and calm depth-of-field motion.
+   -------------------------------------------------------------------------- */
+
+:root[data-seasonal="winter"] {
+  --canvas: #f2f6fc;
+  --winter-ridge-top: #ffffff;
+  --winter-ridge-bottom: #eaf2ff;
+  --winter-ridge-shadow: #ccdefa;
+  --winter-ridge-shadow-end: rgba(204, 222, 250, 0.22);
+  --winter-ridge-outline: rgba(154, 184, 236, 0.68);
+  --winter-ridge-specular: #ffffff;
+  --winter-frost-wash: rgba(176, 208, 255, 0.28);
+  --winter-frost-wash-mid: rgba(198, 222, 255, 0.09);
+  --winter-frost-stroke: rgba(114, 156, 232, 0.36);
+  --winter-frost-specular: rgba(255, 255, 255, 0.92);
+  --winter-hill-back-top: rgba(202, 219, 250, 0.52);
+  --winter-hill-back-bottom: rgba(242, 246, 252, 0);
+  --winter-hill-front-top: rgba(255, 255, 255, 0.95);
+  --winter-hill-front-bottom: rgba(242, 246, 252, 0);
+  --winter-pine-top: #6d92c9;
+  --winter-pine-bottom: #a5bee3;
+  --winter-snow-highlight: rgba(255, 255, 255, 0.96);
+  --winter-star: #eba947;
+}
+
+:root[data-seasonal="winter"] .topbar {
+  position: relative;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(14px) saturate(1.35);
+}
+
+:root[data-seasonal="winter"] .topbar::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    rgba(116, 154, 255, 0.36) 28%,
+    rgba(56, 189, 248, 0.3) 52%,
+    rgba(232, 93, 117, 0.24) 76%,
+    transparent 96%
+  );
+  content: "";
+  pointer-events: none;
+}
+
+/* Tailored winter cap on hero mascot and chat avatars */
+.winter-whale-cap {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.winter-whale-cap.is-hero {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 4px rgba(24, 38, 82, 0.14));
+}
+
+.winter-whale-cap.is-avatar {
+  top: 2.5px;
+  left: 3.5px;
+  width: 20px;
+  height: 20px;
+  filter: drop-shadow(0 1px 2px rgba(24, 38, 82, 0.16));
+}
+
+.winter-cap-tail {
+  transform-box: fill-box;
+  transform-origin: 85% 20%;
+}
+
+.whale-actor[class*="dance-"] .winter-cap-tail {
+  animation: winter-cap-follow 0.75s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes winter-cap-follow {
+  0%, 100% { transform: rotate(0deg); }
+  28% { transform: rotate(-11deg) translateY(1px); }
+  62% { transform: rotate(8deg) translateY(-1px); }
+}
+
+/* Blowhole crystalline snow-spout burst */
+.winter-spout {
+  position: absolute;
+  top: 30%;
+  left: 52%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.winter-spout-particle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  place-items: center;
+  opacity: 0;
+  animation: winter-spout-arc 960ms cubic-bezier(0.18, 0.88, 0.32, 1) forwards;
+  animation-delay: var(--spout-delay, 0ms);
+}
+
+.winter-spout-particle.is-crystal {
+  color: #5b8def;
+}
+
+.winter-spout-particle.is-star {
+  width: 10px;
+  height: 10px;
+  color: #f0b24a;
+}
+
+.winter-spout-particle.is-dot i {
+  display: block;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: #8fb4ff;
+}
+
+.winter-spout-particle svg {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes winter-spout-arc {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px) scale(0.35) rotate(0deg);
+  }
+  22% {
+    opacity: 0.96;
+  }
+  72% {
+    opacity: 0.82;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--spout-x, 0), var(--spout-y, -28px))
+      scale(var(--spout-scale, 1))
+      rotate(var(--spout-rot, 25deg));
+  }
+}
+
+/* Empty-state winter stage */
+.winter-stage {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 256px;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 12px 6px;
+}
+
+.winter-aurora {
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  width: 310px;
+  height: 210px;
+  border-radius: 999px;
+  background:
+    radial-gradient(52% 48% at 38% 46%, rgba(114, 154, 255, 0.085) 0%, rgba(114, 154, 255, 0.03) 52%, transparent 100%),
+    radial-gradient(48% 46% at 64% 42%, rgba(72, 196, 250, 0.075) 0%, rgba(72, 196, 250, 0.025) 50%, transparent 100%);
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: winter-aurora-breathe 9s ease-in-out infinite alternate;
+}
+
+@keyframes winter-aurora-breathe {
+  0% {
+    opacity: 0.78;
+    transform: translateX(-50%) scale(0.96, 0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.05, 1.04);
+  }
+}
+
+.winter-snowfall {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 224px;
+  height: 146px;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-50%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 48%, #000 42%, transparent 78%);
+  mask-image: radial-gradient(ellipse at 50% 48%, #000 42%, transparent 78%);
+}
+
+.winter-flake {
+  position: absolute;
+  top: -10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #bfd5ff 100%);
+  box-shadow: 0 0 4px rgba(132, 172, 255, 0.45);
+  animation-name: winter-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes winter-snow-fall {
+  0% {
+    transform: translate3d(0, -8px, 0);
+  }
+  50% {
+    transform: translate3d(var(--flake-drift, 8px), 74px, 0);
+  }
+  100% {
+    transform: translate3d(0, 156px, 0);
+  }
+}
+
+.winter-mascot-slot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+
+.winter-horizon {
+  position: relative;
+  z-index: 1;
+  width: 186px;
+  height: 30px;
+  margin-top: 2px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.winter-greeting {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+}
+
+.winter-greeting-glyph {
+  color: #6b93f2;
+  font-size: calc(11px * var(--ui-scale));
+  line-height: 1;
+}
+
+/* Composer snow ridge & corner window rime */
+:root[data-seasonal="winter"] .composer {
+  padding-top: 11px;
+}
+
+.composer-snow-ridge {
+  position: absolute;
+  top: -7px;
+  right: 13px;
+  left: 13px;
+  z-index: 2;
+  width: calc(100% - 26px);
+  height: 13px;
+  filter: drop-shadow(0 2px 3px rgba(56, 88, 156, 0.08));
+  pointer-events: none;
+}
+
+.composer-frost-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: 0.92;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.composer-frost-right {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 124px;
+  height: 100%;
+}
+
+.composer-frost-left {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 70px;
+  height: 50px;
+  opacity: 0.68;
+}
+
+:root[data-seasonal="winter"] .composer-box {
+  border-color: #c6d5ec;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 10px 28px rgba(28, 46, 84, 0.08),
+    0 2px 6px rgba(28, 46, 84, 0.04);
+}
+
+:root[data-seasonal="winter"] .composer-box:focus-within {
+  border-color: #8fb0ff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 3px rgba(96, 144, 255, 0.14),
+    0 12px 30px rgba(56, 132, 255, 0.09);
+}
+
+:root[data-seasonal="winter"] .composer-box:focus-within .composer-frost-layer {
+  opacity: 1;
+}
+
+/* Subtle borealis palette on thinking dots in winter mode */
+:root[data-seasonal="winter"] .progress-dots i:nth-child(1) {
+  background: #4d6bfe;
+}
+
+:root[data-seasonal="winter"] .progress-dots i:nth-child(2) {
+  background: #2ab396;
+}
+
+:root[data-seasonal="winter"] .progress-dots i:nth-child(3) {
+  background: #e04f5a;
+}
+
+/* Settings: Seasonal Theme segmented control (paired with TextSizePanel) */
+.seasonal-theme-panel {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: -2px 12px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.seasonal-theme-label {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.seasonal-theme-badge {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--blue-wash);
+  color: var(--blue);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.seasonal-theme-label > strong {
+  overflow: hidden;
+  color: var(--ink-strong);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seasonal-theme-segmented {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--canvas);
+}
+
+.seasonal-theme-segmented button {
+  min-width: 42px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 620;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.seasonal-theme-segmented button:hover:not(.is-active) {
+  color: var(--ink-strong);
+}
+
+.seasonal-theme-segmented button.is-active {
+  background: var(--surface);
+  color: var(--blue-ink);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.1), 0 0 0 0.5px rgba(16, 24, 40, 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-aurora,
+  .winter-flake,
+  .whale-actor[class*="dance-"] .winter-cap-tail,
+  .winter-spout-particle {
+    animation: none;
+  }
+
+  .winter-flake {
+    top: 38%;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-seasonal="winter"] {
+    --canvas: #0f1623;
+    --winter-ridge-top: #eef4ff;
+    --winter-ridge-bottom: #b9cff4;
+    --winter-ridge-shadow: #38507a;
+    --winter-ridge-shadow-end: rgba(34, 52, 84, 0.24);
+    --winter-ridge-outline: rgba(188, 214, 255, 0.52);
+    --winter-ridge-specular: rgba(255, 255, 255, 0.92);
+    --winter-frost-wash: rgba(112, 168, 255, 0.16);
+    --winter-frost-wash-mid: rgba(88, 144, 240, 0.05);
+    --winter-frost-stroke: rgba(162, 204, 255, 0.3);
+    --winter-frost-specular: rgba(226, 240, 255, 0.35);
+    --winter-hill-back-top: rgba(68, 100, 158, 0.36);
+    --winter-hill-back-bottom: rgba(15, 22, 35, 0);
+    --winter-hill-front-top: rgba(156, 190, 246, 0.24);
+    --winter-hill-front-bottom: rgba(15, 22, 35, 0);
+    --winter-pine-top: #82aae3;
+    --winter-pine-bottom: #44608d;
+    --winter-snow-highlight: rgba(224, 238, 255, 0.52);
+    --winter-star: #f6ca78;
+  }
+
+  :root[data-seasonal="winter"] .topbar {
+    background: rgba(29, 39, 54, 0.88);
+  }
+
+  :root[data-seasonal="winter"] .composer-box {
+    border-color: #465a7c;
+    box-shadow:
+      inset 0 1px 0 rgba(214, 230, 255, 0.08),
+      var(--shadow);
+  }
+
+  :root[data-seasonal="winter"] .composer-box:focus-within {
+    border-color: #6f98ff;
+    box-shadow:
+      inset 0 1px 0 rgba(214, 230, 255, 0.12),
+      0 0 0 3px rgba(104, 152, 255, 0.18),
+      var(--shadow);
+  }
+
+  .winter-aurora {
+    background:
+      radial-gradient(52% 48% at 36% 44%, rgba(96, 142, 255, 0.19) 0%, rgba(96, 142, 255, 0.06) 54%, transparent 100%),
+      radial-gradient(48% 46% at 66% 38%, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0.04) 52%, transparent 100%);
+  }
+
+  .winter-flake {
+    background: radial-gradient(circle at 35% 35%, #ffffff 0%, #9ec2ff 100%);
+  }
+
+  .winter-greeting-glyph {
+    color: #8cb2ff;
+  }
+
+  .winter-spout-particle.is-crystal {
+    color: #93b8ff;
   }
 }
