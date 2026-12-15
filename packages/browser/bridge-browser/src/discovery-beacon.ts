@@ -34,6 +34,11 @@ export interface DiscoveryBeaconOptions {
   ports: readonly number[]
   /** Instance metadata carried in every answer. */
   info?: BridgeInstanceInfo
+  /**
+   * Real host HTTP port. When set, the beacon answer includes `httpOrigin` so
+   * MCP clients dial `/ext/mcp` on the host instead of POSTing to the beacon.
+   */
+  hostPort?: number
 }
 
 /** A bound beacon. */
@@ -166,7 +171,7 @@ function answer(
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return finish(res, 405, { allow: 'GET, HEAD' })
   }
-  const body = JSON.stringify(bridgeConfigPayload(port, options.info, true))
+  const body = JSON.stringify(bridgeConfigPayload(port, options.info, true, options.hostPort))
   finish(res, 200, {
     'content-type': 'application/json',
     'cache-control': 'no-store',

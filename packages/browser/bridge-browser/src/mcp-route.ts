@@ -34,6 +34,14 @@ export interface McpAuthInput {
 
 export type RouteReply = { status: number; body: string }
 
+/** Thrown when the inbound body exceeds {@link MCP_MAX_BODY_BYTES}. */
+export class McpBodyTooLargeError extends Error {
+  constructor() {
+    super('body too large')
+    this.name = 'McpBodyTooLargeError'
+  }
+}
+
 /**
  * Auth check shared by the HTTP handler and tests.
  * Loopback is required even when the host binds a public address.
@@ -63,7 +71,7 @@ export function authorizeMcpRequest(
  * @param deps - gate and auth.
  * @param auth - the request's method, peer, and header.
  * @param rawBody - the raw JSON text.
- * @param signal - aborted when the HTTP client disconnects.
+ * @param signal - aborted when the HTTP client disconnects before the reply finishes.
  */
 export async function handleMcpBody(
   deps: McpRouteDeps,
@@ -94,6 +102,7 @@ export async function handleMcpBody(
  */
 export function createMcpHandler(deps: McpRouteDeps): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
+    const cancel = attachClientCancel(req, res)
     try {
       const raw = await readBody(req)
       const header = req.headers.authorization
@@ -102,21 +111,58 @@ export function createMcpHandler(deps: McpRouteDeps): (req: IncomingMessage, res
         method: req.method,
         remoteAddress: req.socket.remoteAddress,
         authorization,
-      }, raw, AbortSignal.timeout(deps.toolTimeoutMs))
+      }, raw, cancel.signal)
       res.writeHead(reply.status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       res.end(reply.body)
     } catch (error) {
+      if (error instanceof McpBodyTooLargeError) {
+        if (!res.headersSent) {
+          res.writeHead(413, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify({ ok: false, code: 'bad-request', message: 'body too large' }))
+        }
+        return
+      }
       if (!res.headersSent) {
         res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         res.end(JSON.stringify({ ok: false, code: 'internal', message: error instanceof Error ? error.message : String(error) }))
       }
+    } finally {
+      cancel.dispose()
     }
   }
 }
 
 export { MCP_PATH }
 
-async function runOp(deps: McpRouteDeps, op: ParsedMcpOp, _signal: AbortSignal): Promise<McpSuccess | McpFailure> {
+/**
+ * Abort when the IDE drops the HTTP response before we finish writing.
+ * Normal request-body completion must not abort — DSH may close the inbound
+ * stream after the body is read while the tool is still running.
+ */
+function attachClientCancel(
+  req: IncomingMessage,
+  res: ServerResponse,
+): { signal: AbortSignal; dispose: () => void } {
+  const ac = new AbortController()
+  const abort = (): void => {
+    if (!ac.signal.aborted) ac.abort()
+  }
+  const onResClose = (): void => {
+    if (!res.writableFinished) abort()
+  }
+  const onReqAborted = (): void => { abort() }
+  res.on('close', onResClose)
+  req.on('aborted', onReqAborted)
+  return {
+    signal: ac.signal,
+    dispose: () => {
+      res.off('close', onResClose)
+      req.off('aborted', onReqAborted)
+    },
+  }
+}
+
+async function runOp(deps: McpRouteDeps, op: ParsedMcpOp, signal: AbortSignal): Promise<McpSuccess | McpFailure> {
   switch (op.op) {
     case 'status':
       return { ok: true, op: 'status', status: deps.gate.status() }
@@ -137,11 +183,7 @@ async function runOp(deps: McpRouteDeps, op: ParsedMcpOp, _signal: AbortSignal):
     }
     case 'call': {
       const timeoutMs = Math.min(op.timeoutMs ?? deps.toolTimeoutMs, deps.toolTimeoutMs, MCP_MAX_TIMEOUT_MS)
-      // Isolation from the HTTP abort controller: DSH's request lifecycle can
-      // mark the inbound signal aborted after the body is read. Tool dispatch
-      // uses a timeout-only signal; client disconnect still ends the TCP write
-      // when we finish, and the gate TTL covers abandoned holders.
-      const callSignal = AbortSignal.timeout(timeoutMs)
+      const callSignal = AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
       const called = await deps.gate.call(op.leaseId, op.name, op.args, callSignal, timeoutMs)
       if (!called.ok) return called
       return { ok: true, op: 'call', result: called.result }
@@ -171,7 +213,10 @@ async function readBody(req: IncomingMessage): Promise<string> {
   for await (const chunk of req) {
     const buf = chunkBuffer(chunk)
     total += buf.length
-    if (total > MCP_MAX_BODY_BYTES) break
+    if (total > MCP_MAX_BODY_BYTES) {
+      req.destroy()
+      throw new McpBodyTooLargeError()
+    }
     chunks.push(buf)
   }
   return Buffer.concat(chunks).toString('utf8')

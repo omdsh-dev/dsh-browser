@@ -83,10 +83,16 @@ export class LeaseHeartbeat {
   private async tick(): Promise<void> {
     const leaseId = this.session.leaseId
     if (leaseId === undefined) return
-    const renewed = await this.client.renew(leaseId)
-    if (!renewed.ok) {
-      delete this.session.leaseId
-      this.stop()
+    try {
+      const renewed = await this.client.renew(leaseId)
+      if (!renewed.ok) {
+        // Clear only the lease that failed; keep the timer so a later acquire
+        // is renewed without waiting for process restart.
+        if (this.session.leaseId === leaseId) delete this.session.leaseId
+      }
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error)
+      process.stderr.write(`dsh-browser-mcp: lease renew failed: ${detail}\n`)
     }
   }
 }
