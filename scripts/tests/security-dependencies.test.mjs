@@ -168,7 +168,7 @@ test('cross-spawn preserves arguments through real Windows batch files', { skip:
     const result = spawn.sync(program, args, {
       encoding: 'utf8', timeout: 5000, env: { ...process.env, DSH_SECURITY_TEST_VALUE: 'expanded' },
     })
-    assert.equal(result.error, undefined)
+    assert.ifError(result.error)
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(JSON.parse(result.stdout), args)
   }
