@@ -34,6 +34,20 @@ export function isWinterSeason(now: Date = new Date()): boolean {
   return month === 11 || (month === 0 && day <= 5)
 }
 
+/** Milliseconds from `now` until just past the next local midnight. */
+export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    50,
+  )
+  return Math.max(250, nextMidnight.getTime() - now.getTime())
+}
+
 /** Resolve the preference into the active theme right now. */
 export function resolveSeasonalTheme(
   preference: unknown,

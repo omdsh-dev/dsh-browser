@@ -39,9 +39,11 @@ import {
   applySeasonalTheme,
   getSeasonalThemePreference,
   loadSeasonalThemePreference,
+  msUntilNextLocalMidnight,
   resolveSeasonalTheme,
   saveSeasonalThemePreference,
   watchSeasonalThemePreference,
+  type ActiveSeasonalTheme,
   type SeasonalThemePreference,
 } from './seasonal-theme.ts'
 import {
@@ -789,8 +791,11 @@ export function App(): React.JSX.Element {
   const [seasonalPreference, setSeasonalPreference] = useState<SeasonalThemePreference>(
     () => getSeasonalThemePreference(),
   )
+  const [activeSeasonalTheme, setActiveSeasonalTheme] = useState<ActiveSeasonalTheme>(
+    () => resolveSeasonalTheme(seasonalPreference),
+  )
   const seasonalChosenRef = useRef(false)
-  const isWinterTheme = resolveSeasonalTheme(seasonalPreference) === 'winter'
+  const isWinterTheme = activeSeasonalTheme === 'winter'
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
   const [tabAffinity, setTabAffinity] = useState<TabAffinityState | null>(null)
   const [trustedOriginInput, setTrustedOriginInput] = useState('')
@@ -968,26 +973,65 @@ export function App(): React.JSX.Element {
   }
 
   useEffect(() => {
-    applySeasonalTheme(resolveSeasonalTheme(seasonalPreference))
-  }, [seasonalPreference])
+    applySeasonalTheme(activeSeasonalTheme)
+  }, [activeSeasonalTheme])
 
   useEffect(() => {
+    const syncPreference = (preference: SeasonalThemePreference): void => {
+      const resolved = resolveSeasonalTheme(preference)
+      setSeasonalPreference(preference)
+      setActiveSeasonalTheme(resolved)
+      applySeasonalTheme(resolved)
+    }
     void loadSeasonalThemePreference().then((stored) => {
       if (seasonalChosenRef.current) return
-      setSeasonalPreference(stored)
-      applySeasonalTheme(resolveSeasonalTheme(stored))
+      syncPreference(stored)
     })
     return watchSeasonalThemePreference((preference) => {
-      setSeasonalPreference(preference)
-      applySeasonalTheme(resolveSeasonalTheme(preference))
+      syncPreference(preference)
     })
   }, [])
+
+  useEffect(() => {
+    const refreshResolved = (): void => {
+      const resolved = resolveSeasonalTheme(seasonalPreference)
+      setActiveSeasonalTheme(resolved)
+      applySeasonalTheme(resolved)
+    }
+    refreshResolved()
+    if (seasonalPreference !== 'auto') return
+
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const scheduleMidnightRefresh = (): void => {
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        refreshResolved()
+        scheduleMidnightRefresh()
+      }, msUntilNextLocalMidnight())
+    }
+    const handleResume = (): void => {
+      if (document.visibilityState === 'hidden') return
+      refreshResolved()
+      scheduleMidnightRefresh()
+    }
+
+    scheduleMidnightRefresh()
+    document.addEventListener('visibilitychange', handleResume)
+    window.addEventListener('focus', handleResume)
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', handleResume)
+      window.removeEventListener('focus', handleResume)
+    }
+  }, [seasonalPreference])
 
   function changeSeasonalTheme(next: SeasonalThemePreference): void {
     seasonalChosenRef.current = true
     const saved = saveSeasonalThemePreference(next)
+    const resolved = resolveSeasonalTheme(saved)
     setSeasonalPreference(saved)
-    applySeasonalTheme(resolveSeasonalTheme(saved))
+    setActiveSeasonalTheme(resolved)
+    applySeasonalTheme(resolved)
   }
 
   // Settings: seed from storage, then let the panel own the form.
