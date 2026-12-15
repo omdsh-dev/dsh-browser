@@ -121,7 +121,8 @@ function originFromConfig(body: unknown): string | undefined {
 
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase()
-  return host === '127.0.0.1' || host === 'localhost' || host === '::1'
+  // WHATWG URL.hostname keeps brackets for IPv6 literals (`[::1]`).
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
 }
 
 export { MCP_PATH }

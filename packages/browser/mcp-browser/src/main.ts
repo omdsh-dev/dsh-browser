@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * Process entry. One process per IDE. `DSH_MCP_LABEL` is `cursor`, `codex`, or `mcp`.
  *
