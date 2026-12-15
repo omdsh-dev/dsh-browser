@@ -499,10 +499,12 @@ async function mountDiscoveryBeacon(
   }
   let beacon: DiscoveryBeacon | undefined
   await ctx.effect(async () => {
+    const webPort = ctx.webServer.port
     beacon = await startDiscoveryBeacon({
       onUpgrade: (req, socket, head, ifIdle) => { server.handleUpgrade(req, socket, head, ifIdle) },
       ports: resolved.beaconPorts,
       info: INSTANCE_INFO,
+      ...(typeof webPort === 'number' && webPort > 0 ? { hostPort: webPort } : {}),
     })
     const bound = beacon
     ctx.logger.info(`browser bridge: discovery beacon on http://127.0.0.1:${String(bound.port)}${BRIDGE_CONFIG_PATH}`)

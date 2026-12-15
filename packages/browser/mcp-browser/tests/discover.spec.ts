@@ -52,6 +52,10 @@ describe('discoverHost', () => {
     expect(() => { requireLoopbackOrigin('http://10.0.0.4:3080') }).toThrow(/loopback/)
   })
 
+  it('accepts bracketed IPv6 loopback origins', () => {
+    expect(requireLoopbackOrigin('http://[::1]:3080')).toBe('http://[::1]:3080')
+  })
+
   it('fails a missing token before any probe', async () => {
     let probed = false
     await expect(discoverHost({
