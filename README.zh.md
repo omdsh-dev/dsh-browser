@@ -177,6 +177,10 @@ pnpm --filter dsh-browser-extension run test
 
 构建扩展后运行 `pnpm test:uninstall`。设置界面测试使用 `pnpm test:uninstall:ui`，需要 Playwright Chromium。
 
+## 官网
+
+项目官网是 `site/` 目录下的无依赖静态站点（英文在 `/`，中文在 `/zh/`）。运行 `python3 -m http.server -d site` 即可本地预览。推送到 `main` 且改动涉及 `site/` 或 `package.json` 时，`.github/workflows/pages.yml` 会将其发布到 GitHub Pages，并根据根目录 `package.json` 生成 `version.json`。
+
 ## 安全
 
 - 助手读取的页面文字和你发送的附件会交给当前选择的模型。

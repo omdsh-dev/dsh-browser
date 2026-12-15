@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh Browser Control</title>
+<meta name="description" content="Connect DeepSeek Harness to the Chrome or Firefox tabs you already use. It reads pages as structured text and operates them with your approval. No vision model needed.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://omdsh-dev.github.io/dsh-browser/">
+<link rel="alternate" hreflang="en" href="https://omdsh-dev.github.io/dsh-browser/">
+<link rel="alternate" hreflang="zh-Hans" href="https://omdsh-dev.github.io/dsh-browser/zh/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="dsh Browser Control">
+<meta property="og:description" content="DeepSeek Harness, working in the browser tabs you already have open.">
+<meta property="og:url" content="https://omdsh-dev.github.io/dsh-browser/">
+<meta property="og:image" content="https://omdsh-dev.github.io/dsh-browser/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/favicon.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="nav wrap" aria-label="Primary">
+  <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="22" height="22">dsh Browser Control</a>
+  <ul>
+    <li><a href="#how">How it works</a></li>
+    <li><a href="#benchmark">Performance</a></li>
+    <li><a href="#security">Security</a></li>
+    <li><a href="#install">Install</a></li>
+  </ul>
+  <a href="https://github.com/Lum1104/dsh-browser">GitHub<span class="stars" data-v="stars"></span></a>
+  <a class="lang" href="zh/" lang="zh-Hans" hreflang="zh-Hans"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8" cy="8" r="6.4"/><ellipse cx="8" cy="8" rx="2.8" ry="6.4"/><path d="M1.6 8h12.8"/></svg>中文</a>
+</nav>
+
+<main id="main">
+  <header class="hero wrap" id="top">
+    <img class="mark" src="assets/icon.png" alt="" width="76" height="76">
+    <h1>dsh Browser Control</h1>
+    <p class="lede">DeepSeek Harness reads and operates the tabs you already have open. No vision model needed.</p>
+    <div class="actions">
+      <a class="btn" href="#install">Install</a>
+      <a class="more" href="https://github.com/Lum1104/dsh-browser">View on GitHub</a>
+    </div>
+
+    <dl class="meta">
+      <div><dt>Category</dt><dd>Browser automation</dd></div>
+      <div><dt>Developer</dt><dd>Yuxiang Lin</dd></div>
+      <div><dt>Browsers</dt><dd>Chrome 125+, Firefox 140+</dd></div>
+      <div><dt>Version</dt><dd data-v="version">0.1.8</dd></div>
+      <div><dt>License</dt><dd>MIT, open source</dd></div>
+    </dl>
+
+    <figure class="shot">
+      <img src="assets/hero.webp" width="2400" height="1266" alt="A GitHub repository page with the dsh side panel open next to it. The panel lists the page actions the assistant took and its summary of what it found.">
+    </figure>
+  </header>
+
+  <section class="section wrap" id="how">
+    <div class="head" data-reveal>
+      <h2>How it works</h2>
+      <p class="lede">The extension describes each page in text, so the model can work without looking at pixels, and everything happens in your own browser session.</p>
+    </div>
+    <ol class="cols" data-reveal>
+      <li>
+        <span class="n">1</span>
+        <h3>The page becomes text</h3>
+        <p>Each page is turned into structured text with a numbered inventory of its links, buttons and fields.</p>
+      </li>
+      <li>
+        <span class="n">2</span>
+        <h3>The model uses tools</h3>
+        <p>It clicks, types, scrolls and navigates by element number or selector, inside the tab you are using. Your logins, sessions and cookies stay where they are.</p>
+      </li>
+      <li>
+        <span class="n">3</span>
+        <h3>You stay in charge</h3>
+        <p>Page actions need your approval by default. Trust the sites you choose, or hand over full control when you want to.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section flush wrap" id="uses">
+    <div class="head" data-reveal>
+      <h2>What you can ask for</h2>
+      <p class="lede">Type a request in the side panel. A few to start with:</p>
+    </div>
+    <div class="cards" data-reveal>
+      <article class="card" data-copy-root>
+        <h3>Work with pages you are signed in to</h3>
+        <blockquote data-copy-text>Open my GitHub notifications and list today's mentions, grouped by repository.</blockquote>
+        <button class="textbtn" type="button" data-copy="Copied">Copy prompt</button>
+      </article>
+      <article class="card" data-copy-root>
+        <h3>Compare several pages</h3>
+        <blockquote data-copy-text>Visit these three pricing pages and compare them against my checklist. Say which page each finding comes from, and list anything that is missing.</blockquote>
+        <button class="textbtn" type="button" data-copy="Copied">Copy prompt</button>
+      </article>
+      <article class="card" data-copy-root>
+        <h3>Fill in a form, then stop</h3>
+        <blockquote data-copy-text>Open this form and fill it in with the details below. Tell me which required fields I haven't given you, and stop before submitting.</blockquote>
+        <button class="textbtn" type="button" data-copy="Copied">Copy prompt</button>
+      </article>
+      <article class="card" data-copy-root>
+        <h3>Debug a live page</h3>
+        <blockquote data-copy-text>This button is covered up on narrow screens. Inspect its computed styles and matched rules, try a CSS fix on the page, and tell me what you changed.</blockquote>
+        <button class="textbtn" type="button" data-copy="Copied">Copy prompt</button>
+      </article>
+    </div>
+  </section>
+
+  <section class="section alt wrap" id="benchmark">
+    <div class="head" data-reveal>
+      <h2>Faster than a Playwright baseline</h2>
+      <p class="lede">In 60 paired end-to-end runs, both backends completed every task. dsh Browser Control needed fewer tool calls and about 20% less time.</p>
+    </div>
+    <div class="charts" data-reveal>
+      <div class="chart">
+        <h3>End-to-end time</h3>
+        <p class="sub">Mean per task, lower is better</p>
+        <div class="bars">
+          <div class="row"><span>dsh Browser Control</span><b>5.32 s</b><div class="track"><i style="--w:79.8%"></i></div></div>
+          <div class="row base"><span>Playwright baseline</span><b>6.67 s</b><div class="track"><i style="--w:100%"></i></div></div>
+        </div>
+      </div>
+      <div class="chart">
+        <h3>Browser tool calls</h3>
+        <p class="sub">Mean per task, lower is better</p>
+        <div class="bars">
+          <div class="row"><span>dsh Browser Control</span><b>3.4</b><div class="track"><i style="--w:72.3%"></i></div></div>
+          <div class="row base"><span>Playwright baseline</span><b>4.7</b><div class="track"><i style="--w:100%"></i></div></div>
+        </div>
+      </div>
+    </div>
+    <dl class="stats" data-reveal>
+      <div><dt>30 / 30</dt><dd>Runs succeeded, on each backend</dd></div>
+      <div><dt>1.24×</dt><dd>Paired time ratio, Playwright to extension. 95% CI 1.16–1.34</dd></div>
+      <div><dt>1.35 s</dt><dd>Saved per task, on average</dd></div>
+    </dl>
+    <p class="note">Measured on August 18, 2026 with 6 browser tasks and 5 deterministic seeds, using the same DSH profile and model (<code>deepseek-v4-flash</code>) for both backends. The Playwright baseline exposes the same tool contract, and results were checked against independent page state. <a class="more" href="https://github.com/Lum1104/dsh-browser/blob/main/benchmark/README.md">Method and reproduction</a></p>
+  </section>
+
+  <section class="section wrap" id="included">
+    <div class="head" data-reveal>
+      <h2>What's included</h2>
+      <p class="lede">Two parts, installed together.</p>
+    </div>
+    <div class="cols two" data-reveal>
+      <div>
+        <h3>Bridge plugin</h3>
+        <p>Runs inside dsh and gives the model its <code>browser_*</code> tools. It talks to the extension over a local connection.</p>
+      </div>
+      <div>
+        <h3>Browser extension</h3>
+        <p>A Manifest V3 extension for Chrome and Firefox. It reads and operates pages, and its side panel is where you chat and approve actions.</p>
+      </div>
+    </div>
+    <dl class="spec" data-reveal>
+      <div>
+        <dt>Read</dt>
+        <dd>
+          <p class="tools"><code>browser_snapshot</code> <code>browser_get_text</code> <code>browser_wait</code> <code>browser_screenshot</code></p>
+          <p>Structured snapshots of a page or a single iframe, with an option to return only what changed. Lazy-loaded regions, load detection, and viewport screenshots after approval.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Act</dt>
+        <dd>
+          <p class="tools"><code>browser_click</code> <code>browser_type</code> <code>browser_press</code> <code>browser_scroll</code> <code>browser_clipboard</code> <code>browser_upload</code></p>
+          <p>Clicks with buttons and modifiers, text input that works with React and Vue controlled fields, key combinations, clipboard paste, and file upload on Chrome. Works inside cross-origin iframes.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Navigate</dt>
+        <dd>
+          <p class="tools"><code>browser_navigate</code> <code>browser_open_tab</code> <code>browser_back</code> <code>browser_forward</code> <code>browser_reload</code></p>
+          <p>Move within the controlled tab, or open a new one and follow it.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Tabs</dt>
+        <dd>
+          <p class="tools"><code>browser_list_tabs</code> <code>browser_follow_tab</code> <code>browser_close_tab</code></p>
+          <p>List tabs with stable IDs, switch the tab being controlled without bringing it to the front, and close tabs.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Developer tools <small>Chrome, separate authorization</small></dt>
+        <dd>
+          <p class="tools"><code>browser_devtools_elements</code> <code>browser_devtools_network</code> and more</p>
+          <p>Inspect computed styles and matched rules, edit CSS and attributes in place, and review captured network requests.</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Side panel</dt>
+        <dd>
+          <p>Send image attachments when the host supports them, quote text you select on the page, and continue a reply after a failed request.</p>
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="section alt wrap" id="security">
+    <div class="head" data-reveal>
+      <h2>Security and privacy</h2>
+      <p class="lede">Page text the assistant reads, and attachments you send, go to the model you have selected. You decide what it reads and what it may do.</p>
+    </div>
+    <div class="cols" data-reveal>
+      <div>
+        <h3>You choose what is shared</h3>
+        <p>Page content sharing can be automatic, ask every time, or off.</p>
+      </div>
+      <div>
+        <h3>Sensitive values are masked</h3>
+        <p>Text snapshots mask password and payment card values. Screenshots show the visible pixels as they are, so they need approval.</p>
+      </div>
+      <div>
+        <h3>Actions need approval</h3>
+        <p>That is the default. You can trust individual sites, or turn on unrestricted browser control.</p>
+      </div>
+      <div>
+        <h3>Developer tools are separate</h3>
+        <p>They are off by default and need their own authorization. Trusted sites and unrestricted control do not cover them.</p>
+      </div>
+      <div>
+        <h3>Tab switches are confirmed</h3>
+        <p>When you move to another tab, the assistant asks which page it should continue on.</p>
+      </div>
+      <div>
+        <h3>Protected pages stay closed</h3>
+        <p>On browser-internal pages and extension stores, the model can see tab details and navigate away, but cannot read or operate the page.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section install wrap" id="install">
+    <div class="head" data-reveal>
+      <h2>Install with one command</h2>
+      <p class="lede">The installer sets up the bridge plugin and the Chrome extension. Run it again to update.</p>
+    </div>
+    <div data-reveal>
+      <div class="tabs" role="tablist" aria-label="Operating system">
+        <button type="button" role="tab" id="tab-unix" aria-controls="panel-unix" aria-selected="true">macOS and Linux</button>
+        <button type="button" role="tab" id="tab-win" aria-controls="panel-win" aria-selected="false" data-os="windows">Windows</button>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-unix" aria-labelledby="tab-unix">
+        <h3>macOS and Linux</h3>
+        <div class="cmd" data-copy-root>
+          <pre><code data-copy-text>curl -fsSL https://raw.githubusercontent.com/Lum1104/dsh-browser/refs/heads/main/scripts/install.sh | bash</code></pre>
+          <button type="button" data-copy="Copied">Copy</button>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win">
+        <h3>Windows (PowerShell)</h3>
+        <div class="cmd" data-copy-root>
+          <pre><code data-copy-text>$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/Lum1104/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s</code></pre>
+          <button type="button" data-copy="Copied">Copy</button>
+        </div>
+      </div>
+    </div>
+    <ol class="steps" data-reveal>
+      <li>
+        <span class="n">1</span>
+        <h3>Load the extension</h3>
+        <p>The installer opens <code>chrome://extensions</code>. Load <code>~/.dsh/browser-extension</code> the first time, or click Reload after an update.</p>
+      </li>
+      <li>
+        <span class="n">2</span>
+        <h3>Start dsh</h3>
+        <p>Run <code>cd ~/.dsh/dsh-browser &amp;&amp; pnpm start</code>. If dsh was already running, restart it.</p>
+      </li>
+      <li>
+        <span class="n">3</span>
+        <h3>Open the side panel</h3>
+        <p>Open any page, click the DeepSeek whale icon, and wait for the panel to show Connected.</p>
+      </li>
+    </ol>
+    <p class="note">Requires DSH <span data-v="dsh">0.3.0-rc.1</span>, Node.js ^24.22.3 or 26.13.1 and later, Corepack with pnpm, and Chrome 125 or later. Firefox 140 and later is built from source and needs the bridge token. <a class="more" href="https://github.com/Lum1104/dsh-browser#detailed-installation-and-usage">Full install guide</a></p>
+    <p class="note">The unscoped <code>dsh-browser</code> package on npm is a different project. This one is not published to npm, so use the installer above.</p>
+  </section>
+
+  <section class="section wrap" id="resources">
+    <div class="head" data-reveal>
+      <h2>Resources</h2>
+    </div>
+    <ul class="links" data-reveal>
+      <li><a href="https://github.com/Lum1104/dsh-browser#readme"><h3>Documentation</h3><p>Install, use, update and troubleshoot.</p><span class="more">Read the README</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/extensions/dsh-browser/README.md"><h3>Browser extension</h3><p>Every tool, permission and connection setting.</p><span class="more">Extension guide</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/packages/browser/bridge-browser/README.md"><h3>Bridge plugin</h3><p>How dsh and the extension talk to each other.</p><span class="more">Plugin guide</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/benchmark/README.md"><h3>Benchmark</h3><p>Method, tasks, and how to run it yourself.</p><span class="more">See the method</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/issues"><h3>Support</h3><p>Report a problem or ask for a feature.</p><span class="more">Open an issue</span></a></li>
+      <li><a href="https://github.com/deepseek-ai/deepseek-harness"><h3>DeepSeek Harness</h3><p>The open-source agent harness this plugs into.</p><span class="more">Visit the project</span></a></li>
+    </ul>
+  </section>
+
+  <section class="section alt closing wrap">
+    <div data-reveal>
+      <h2>Free and open source</h2>
+      <p class="lede">MIT licensed. Read the code, run the benchmark, or send a pull request.</p>
+      <div class="actions">
+        <a class="btn" href="#install">Install</a>
+        <a class="more" href="https://github.com/Lum1104/dsh-browser">Star on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer wrap">
+  <p>© 2026 Yuxiang Lin. Released under the MIT License.</p>
+  <ul>
+    <li><a href="https://github.com/Lum1104/dsh-browser">GitHub</a></li>
+    <li><a href="https://github.com/Lum1104/dsh-browser/issues">Issues</a></li>
+    <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/LICENSE">License</a></li>
+    <li><a href="zh/" lang="zh-Hans" hreflang="zh-Hans">中文</a></li>
+  </ul>
+</footer>
+</body>
+</html>

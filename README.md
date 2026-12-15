@@ -176,6 +176,10 @@ After building, run `pnpm test:browser` with a Playwright Chromium installation,
 
 After building the extension, run `pnpm test:uninstall`. Run `pnpm test:uninstall:ui` for the settings UI tests; Playwright Chromium is required.
 
+## Website
+
+The project website is a dependency-free static site in `site/` (English at `/`, Chinese at `/zh/`). Preview it with `python3 -m http.server -d site`. Pushes to `main` that touch `site/` or `package.json` publish it to GitHub Pages through `.github/workflows/pages.yml`, which also writes `version.json` from the root `package.json`.
+
 ## Security
 
 - Page text read by the assistant and attachments you send are passed to the selected model.

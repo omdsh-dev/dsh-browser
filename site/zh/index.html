@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh 浏览器操作</title>
+<meta name="description" content="把 DeepSeek Harness 连接到你正在使用的 Chrome 或 Firefox 标签页。它以结构化文本读取页面，经你批准后操作页面，不需要视觉模型。">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://omdsh-dev.github.io/dsh-browser/zh/">
+<link rel="alternate" hreflang="en" href="https://omdsh-dev.github.io/dsh-browser/">
+<link rel="alternate" hreflang="zh-Hans" href="https://omdsh-dev.github.io/dsh-browser/zh/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="dsh 浏览器操作">
+<meta property="og:description" content="让 DeepSeek Harness 在你已经打开的标签页里工作。">
+<meta property="og:url" content="https://omdsh-dev.github.io/dsh-browser/zh/">
+<meta property="og:image" content="https://omdsh-dev.github.io/dsh-browser/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="../styles.css">
+<script type="module" src="../main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<nav class="nav wrap" aria-label="主导航">
+  <a class="brand" href="#top"><img src="../assets/icon.png" alt="" width="22" height="22">dsh 浏览器操作</a>
+  <ul>
+    <li><a href="#how">工作原理</a></li>
+    <li><a href="#benchmark">性能</a></li>
+    <li><a href="#security">安全</a></li>
+    <li><a href="#install">安装</a></li>
+  </ul>
+  <a href="https://github.com/Lum1104/dsh-browser">GitHub<span class="stars" data-v="stars"></span></a>
+  <a class="lang" href="../" lang="en" hreflang="en"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8" cy="8" r="6.4"/><ellipse cx="8" cy="8" rx="2.8" ry="6.4"/><path d="M1.6 8h12.8"/></svg>English</a>
+</nav>
+
+<main id="main">
+  <header class="hero wrap" id="top">
+    <img class="mark" src="../assets/icon.png" alt="" width="76" height="76">
+    <h1>dsh 浏览器操作</h1>
+    <p class="lede"><span class="ph">让 DeepSeek Harness 读取并操作</span><span class="ph">你已经打开的标签页，</span><span class="ph">不需要视觉模型。</span></p>
+    <div class="actions">
+      <a class="btn" href="#install">安装</a>
+      <a class="more" href="https://github.com/Lum1104/dsh-browser">在 GitHub 上查看</a>
+    </div>
+
+    <dl class="meta">
+      <div><dt>类别</dt><dd>浏览器自动化</dd></div>
+      <div><dt>开发者</dt><dd>Yuxiang Lin</dd></div>
+      <div><dt>浏览器</dt><dd>Chrome 125+、Firefox 140+</dd></div>
+      <div><dt>版本</dt><dd data-v="version">0.1.8</dd></div>
+      <div><dt>许可</dt><dd>MIT 开源</dd></div>
+    </dl>
+
+    <figure class="shot">
+      <img src="../assets/hero.webp" width="2400" height="1266" alt="一个 GitHub 仓库页面，右侧打开着 dsh 侧边栏。侧边栏里列出了助手执行过的页面操作，以及它整理出的结果。">
+    </figure>
+  </header>
+
+  <section class="section wrap" id="how">
+    <div class="head" data-reveal>
+      <h2>工作原理</h2>
+      <p class="lede">扩展用文字把页面描述给模型，所以模型不用看图也能操作，而且一切都发生在你自己的浏览器会话里。</p>
+    </div>
+    <ol class="cols" data-reveal>
+      <li>
+        <span class="n">1</span>
+        <h3>页面变成文本</h3>
+        <p>每个页面会转换成结构化文本，页面上的链接、按钮和输入框都带有编号。</p>
+      </li>
+      <li>
+        <span class="n">2</span>
+        <h3>模型调用工具</h3>
+        <p>模型按编号或选择器点击、输入、滚动和导航，操作的就是你正在用的标签页。登录态、会话和 Cookie 都保持原样。</p>
+      </li>
+      <li>
+        <span class="n">3</span>
+        <h3>决定权在你</h3>
+        <p>页面操作默认需要你批准。你可以信任指定的网站，也可以在需要时交给模型完全控制。</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section flush wrap" id="uses">
+    <div class="head" data-reveal>
+      <h2>可以让它做什么</h2>
+      <p class="lede">在侧边栏里输入你的要求。可以从这几个开始：</p>
+    </div>
+    <div class="cards" data-reveal>
+      <article class="card" data-copy-root>
+        <h3>处理需要登录的页面</h3>
+        <blockquote data-copy-text>打开我的 GitHub 通知页，把今天提到我的内容按仓库整理成列表。</blockquote>
+        <button class="textbtn" type="button" data-copy="已复制">复制提示词</button>
+      </article>
+      <article class="card" data-copy-root>
+        <h3>比较多个网页</h3>
+        <blockquote data-copy-text>访问这三个定价页面，按我的清单逐项比较。每条结论注明出自哪个页面，缺失的信息单独列出。</blockquote>
+        <button class="textbtn" type="button" data-copy="已复制">复制提示词</button>
+      </article>
+      <article class="card" data-copy-root>
+        <h3>填好表单，提交前停下</h3>
+        <blockquote data-copy-text>打开这个表单，用下面的信息填写。哪些必填项我没有提供，请告诉我，并在提交之前停下。</blockquote>
+        <button class="textbtn" type="button" data-copy="已复制">复制提示词</button>
+      </article>
+      <article class="card" data-copy-root>
+        <h3>调试线上页面</h3>
+        <blockquote data-copy-text>这个按钮在窄屏下被挡住了。检查它的计算样式和命中的规则，在页面上试着改 CSS 修好，然后告诉我改了什么。</blockquote>
+        <button class="textbtn" type="button" data-copy="已复制">复制提示词</button>
+      </article>
+    </div>
+  </section>
+
+  <section class="section alt wrap" id="benchmark">
+    <div class="head" data-reveal>
+      <h2>比 Playwright 基线更快</h2>
+      <p class="lede">在 60 次配对的端到端评测中，两个后端都完成了全部任务。dsh 浏览器操作用的工具调用更少，耗时缩短约 20%。</p>
+    </div>
+    <div class="charts" data-reveal>
+      <div class="chart">
+        <h3>端到端耗时</h3>
+        <p class="sub">每个任务的平均值，越低越好</p>
+        <div class="bars">
+          <div class="row"><span>dsh 浏览器操作</span><b>5.32 秒</b><div class="track"><i style="--w:79.8%"></i></div></div>
+          <div class="row base"><span>Playwright 基线</span><b>6.67 秒</b><div class="track"><i style="--w:100%"></i></div></div>
+        </div>
+      </div>
+      <div class="chart">
+        <h3>浏览器工具调用</h3>
+        <p class="sub">每个任务的平均次数，越低越好</p>
+        <div class="bars">
+          <div class="row"><span>dsh 浏览器操作</span><b>3.4</b><div class="track"><i style="--w:72.3%"></i></div></div>
+          <div class="row base"><span>Playwright 基线</span><b>4.7</b><div class="track"><i style="--w:100%"></i></div></div>
+        </div>
+      </div>
+    </div>
+    <dl class="stats" data-reveal>
+      <div><dt>30 / 30</dt><dd>两个后端各自的运行全部成功</dd></div>
+      <div><dt>1.24×</dt><dd>Playwright 与扩展的配对耗时比，95% 置信区间 1.16–1.34</dd></div>
+      <div><dt>1.35 秒</dt><dd>每个任务平均节省的时间</dd></div>
+    </dl>
+    <p class="note">评测于 2026 年 8 月 18 日完成，包含 6 个浏览器任务和 5 个确定性 seed，两个后端使用相同的 DSH profile 与模型（<code>deepseek-v4-flash</code>）。Playwright 基线暴露相同的工具契约，结果通过独立的页面状态验证。<a class="more" href="https://github.com/Lum1104/dsh-browser/blob/main/benchmark/README.md">评测方法与复现</a></p>
+  </section>
+
+  <section class="section wrap" id="included">
+    <div class="head" data-reveal>
+      <h2>包含内容</h2>
+      <p class="lede">两个部分，一次装好。</p>
+    </div>
+    <div class="cols two" data-reveal>
+      <div>
+        <h3>桥插件</h3>
+        <p>运行在 dsh 里，为模型提供 <code>browser_*</code> 工具，并通过本机连接与扩展通信。</p>
+      </div>
+      <div>
+        <h3>浏览器扩展</h3>
+        <p>适用于 Chrome 和 Firefox 的 Manifest V3 扩展。它负责读取和操作页面，你在它的侧边栏里对话和审批。</p>
+      </div>
+    </div>
+    <dl class="spec" data-reveal>
+      <div>
+        <dt>读取</dt>
+        <dd>
+          <p class="tools"><code>browser_snapshot</code> <code>browser_get_text</code> <code>browser_wait</code> <code>browser_screenshot</code></p>
+          <p>整页或单个 iframe 的结构化快照，可以只返回发生变化的部分。还能读取懒加载区域、等待页面稳定，并在批准后截取可视区域。</p>
+        </dd>
+      </div>
+      <div>
+        <dt>操作</dt>
+        <dd>
+          <p class="tools"><code>browser_click</code> <code>browser_type</code> <code>browser_press</code> <code>browser_scroll</code> <code>browser_clipboard</code> <code>browser_upload</code></p>
+          <p>带鼠标按键和修饰键的点击、兼容 React 和 Vue 受控组件的文本输入、组合键、剪贴板粘贴，以及 Chrome 上的文件上传。跨域 iframe 内同样可用。</p>
+        </dd>
+      </div>
+      <div>
+        <dt>导航</dt>
+        <dd>
+          <p class="tools"><code>browser_navigate</code> <code>browser_open_tab</code> <code>browser_back</code> <code>browser_forward</code> <code>browser_reload</code></p>
+          <p>在受控标签页内跳转，或者新开一个标签页并跟随过去。</p>
+        </dd>
+      </div>
+      <div>
+        <dt>标签页</dt>
+        <dd>
+          <p class="tools"><code>browser_list_tabs</code> <code>browser_follow_tab</code> <code>browser_close_tab</code></p>
+          <p>列出带稳定 ID 的标签页，切换受控的标签页而不把它带到前台，以及关闭标签页。</p>
+        </dd>
+      </div>
+      <div>
+        <dt>开发者工具 <small>Chrome，需单独授权</small></dt>
+        <dd>
+          <p class="tools"><code>browser_devtools_elements</code> <code>browser_devtools_network</code> 等</p>
+          <p>查看计算样式和命中的规则，现场修改 CSS 与属性，查看已捕获的网络请求。</p>
+        </dd>
+      </div>
+      <div>
+        <dt>侧边栏</dt>
+        <dd>
+          <p>宿主支持时可以发送图片附件；在页面上划选的文字可以随消息一起引用；请求失败后可以继续生成。</p>
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="section alt wrap" id="security">
+    <div class="head" data-reveal>
+      <h2>安全与隐私</h2>
+      <p class="lede">助手读取的页面文字和你发送的附件，会交给你当前选择的模型。它能读什么、能做什么，由你决定。</p>
+    </div>
+    <div class="cols" data-reveal>
+      <div>
+        <h3>共享什么由你选择</h3>
+        <p>页面内容共享可以设为自动共享、每次询问，或者关闭。</p>
+      </div>
+      <div>
+        <h3>敏感值会被遮盖</h3>
+        <p>文本快照会遮盖密码和卡号。截图保留可见的像素，不做遮盖，所以需要你批准。</p>
+      </div>
+      <div>
+        <h3>操作需要批准</h3>
+        <p>这是默认设置。你可以信任指定的网站，或者开启“允许模型完全控制浏览器”。</p>
+      </div>
+      <div>
+        <h3>开发者工具单独授权</h3>
+        <p>默认关闭，需要单独授权。可信网站和完全控制都不包含这组工具。</p>
+      </div>
+      <div>
+        <h3>切换标签页要确认</h3>
+        <p>你切到别的标签页后，助手会先问清楚接下来操作哪个页面。</p>
+      </div>
+      <div>
+        <h3>受保护页面保持关闭</h3>
+        <p>在浏览器内部页面和扩展商店里，模型只能看到标签页信息并导航离开，不能读取或操作页面内容。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section install wrap" id="install">
+    <div class="head" data-reveal>
+      <h2>一条命令完成安装</h2>
+      <p class="lede">安装器会装好桥插件和 Chrome 扩展。更新时再运行一次即可。</p>
+    </div>
+    <div data-reveal>
+      <div class="tabs" role="tablist" aria-label="操作系统">
+        <button type="button" role="tab" id="tab-unix" aria-controls="panel-unix" aria-selected="true">macOS 与 Linux</button>
+        <button type="button" role="tab" id="tab-win" aria-controls="panel-win" aria-selected="false" data-os="windows">Windows</button>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-unix" aria-labelledby="tab-unix">
+        <h3>macOS 与 Linux</h3>
+        <div class="cmd" data-copy-root>
+          <pre><code data-copy-text>curl -fsSL https://raw.githubusercontent.com/Lum1104/dsh-browser/refs/heads/main/scripts/install.sh | bash</code></pre>
+          <button type="button" data-copy="已复制">复制</button>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-win" aria-labelledby="tab-win">
+        <h3>Windows（PowerShell）</h3>
+        <div class="cmd" data-copy-root>
+          <pre><code data-copy-text>$s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/Lum1104/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s</code></pre>
+          <button type="button" data-copy="已复制">复制</button>
+        </div>
+      </div>
+    </div>
+    <ol class="steps" data-reveal>
+      <li>
+        <span class="n">1</span>
+        <h3>加载扩展</h3>
+        <p>安装器会打开 <code>chrome://extensions</code>。首次安装时加载 <code>~/.dsh/browser-extension</code> 目录，更新后点击“重新加载”。</p>
+      </li>
+      <li>
+        <span class="n">2</span>
+        <h3>启动 dsh</h3>
+        <p>运行 <code>cd ~/.dsh/dsh-browser &amp;&amp; pnpm start</code>。如果 dsh 已经在运行，请重启。</p>
+      </li>
+      <li>
+        <span class="n">3</span>
+        <h3>打开侧边栏</h3>
+        <p>打开任意网页，点击 DeepSeek 鲸鱼图标，等侧边栏显示“已连接”。</p>
+      </li>
+    </ol>
+    <p class="note">需要 DSH <span data-v="dsh">0.3.0-rc.1</span>、Node.js ^24.22.3 或 26.13.1 及以上、Corepack 与 pnpm，以及 Chrome 125 及以上。Firefox 140 及以上需要从源码构建，并填写桥接 token。<a class="more" href="https://github.com/Lum1104/dsh-browser/blob/main/README.zh.md#详细安装与使用">完整安装说明</a></p>
+    <p class="note">npm 上未加 scope 的 <code>dsh-browser</code> 包属于另一个项目。本项目没有发布 npm 包，请使用上面的安装器。</p>
+  </section>
+
+  <section class="section wrap" id="resources">
+    <div class="head" data-reveal>
+      <h2>资源</h2>
+    </div>
+    <ul class="links" data-reveal>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/README.zh.md"><h3>文档</h3><p>安装、使用、更新和故障排查。</p><span class="more">阅读 README</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/extensions/dsh-browser/README.zh.md"><h3>浏览器扩展</h3><p>全部工具、权限和连接设置。</p><span class="more">扩展说明</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/packages/browser/bridge-browser/README.zh.md"><h3>桥插件</h3><p>dsh 与扩展之间如何通信。</p><span class="more">插件说明</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/benchmark/README.md"><h3>性能基准</h3><p>评测方法、任务，以及如何自己跑一遍。</p><span class="more">查看方法</span></a></li>
+      <li><a href="https://github.com/Lum1104/dsh-browser/issues"><h3>支持</h3><p>反馈问题，或者提出功能建议。</p><span class="more">提交 Issue</span></a></li>
+      <li><a href="https://github.com/deepseek-ai/deepseek-harness"><h3>DeepSeek Harness</h3><p>本项目接入的开源智能体框架。</p><span class="more">访问项目</span></a></li>
+    </ul>
+  </section>
+
+  <section class="section alt closing wrap">
+    <div data-reveal>
+      <h2>免费，并且开源</h2>
+      <p class="lede">以 MIT 许可发布。欢迎阅读代码、复现评测，或者提交 Pull Request。</p>
+      <div class="actions">
+        <a class="btn" href="#install">安装</a>
+        <a class="more" href="https://github.com/Lum1104/dsh-browser">在 GitHub 上点 Star</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer wrap">
+  <p>© 2026 Yuxiang Lin。以 MIT 许可发布。</p>
+  <ul>
+    <li><a href="https://github.com/Lum1104/dsh-browser">GitHub</a></li>
+    <li><a href="https://github.com/Lum1104/dsh-browser/issues">Issues</a></li>
+    <li><a href="https://github.com/Lum1104/dsh-browser/blob/main/LICENSE">许可证</a></li>
+    <li><a href="../" lang="en" hreflang="en">English</a></li>
+  </ul>
+</footer>
+</body>
+</html>
