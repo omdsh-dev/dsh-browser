@@ -4,11 +4,11 @@
 
 <img width="1701" height="897" alt="dsh 浏览器操作" src="https://github.com/user-attachments/assets/3b1f3a25-f962-4e02-a9ef-d23e0d01fc8e" />
 
-把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 连接到你正在使用的 Chrome 或 Firefox 标签页。模型可以读取页面内容、操作控件、导航和管理标签页，同时保留登录态、会话和 Cookie。侧边栏提供对话界面。
+把 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 连接到你正在使用的 Chrome、Edge 或 Firefox 标签页。模型可以读取页面内容、操作控件、导航和管理标签页，同时保留登录态、会话和 Cookie。侧边栏提供对话界面。
 
 第一次了解这个项目？[项目官网](https://omdsh-dev.github.io/dsh-browser/zh/)用一个页面讲清了工作原理、性能数据和安装方法。
 
-`dsh` 是由 DeepSeek AI 开发的开源、插件化 agent harness（智能体框架）。本仓库将配套的浏览器桥插件与 Chrome/Firefox MV3 扩展组成一个独立的 pnpm workspace。
+`dsh` 是由 DeepSeek AI 开发的开源、插件化 agent harness（智能体框架）。本仓库将配套的浏览器桥插件与 Chrome/Edge/Firefox MV3 扩展组成一个独立的 pnpm workspace。
 
 页面会转换为结构化文本和带编号的交互元素清单。工具通过编号或选择器定位元素；`browser_screenshot` 经批准后截取受控标签页的可视区域。宿主声明图片能力时，侧栏也可发送 PNG、JPEG、WebP 和 GIF 附件。
 
@@ -17,7 +17,7 @@
 
 ## 快速安装
 
-安装器会安装桥插件和 Chrome 扩展。
+安装器会安装桥插件和适用于 Chrome、Edge、Chromium 的扩展。
 
 macOS 与 Linux：
 
@@ -31,7 +31,7 @@ Windows（PowerShell）：
 $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/Lum1104/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
-安装器打开 `chrome://extensions` 后，请按提示加载或重新加载 **dsh 浏览器助手**。如果 dsh 已经在运行，安装完成后请重启。前置要求、启动命令、更新方式和开发者安装详见[详细安装与使用](#详细安装与使用)。
+安装器会打开所选浏览器的扩展管理页：Edge 使用 `edge://extensions`，Chrome 和 Chromium 使用 `chrome://extensions`。请按提示加载或重新加载 **dsh 浏览器助手**。如果 dsh 已经在运行，安装完成后请重启。浏览器选择、前置要求、启动命令、更新方式和开发者安装详见[详细安装与使用](#详细安装与使用)。
 
 > [!IMPORTANT]
 > npm 上未加 scope 的 [`dsh-browser`](https://www.npmjs.com/package/dsh-browser) 包属于另一个项目，与本仓库无关。本项目目前没有发布 npm 包，请使用上方安装器。
@@ -57,7 +57,7 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 | 按键 | `browser_press` | 单键或组合键（`modifiers`），`action: down/up` 跨调用按住，`repeat` 重复 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 | `browser_clipboard` | `write` 写入系统剪贴板（文本/HTML）；`paste` 以粘贴事件或真实快捷键粘贴到页面 |
-| 文件 | `browser_upload` | 把本机文件附加到 `input[type=file]`（Chrome） |
+| 文件 | `browser_upload` | 把本机文件附加到 `input[type=file]`（Chrome、Edge） |
 | 页面导航 | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | 受控标签页内导航，或新开标签页并跟随（`active:false` 时保持当前页在前台） |
 | 列出标签页 | `browser_list_tabs` | 列出可访问标签页的稳定 ID、标题、URL、窗口/顺序以及活动/受控状态 |
 | 跟随标签页 | `browser_follow_tab` | 将后续浏览器工具绑定到 `browser_list_tabs` 返回的标签页；默认不激活，`activate: true` 才切到前台 |
@@ -68,15 +68,22 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 | 引用选中内容 | 侧栏输入框 | 在页面里划选的文字会出现在输入框，随下一条消息一起发送，并带上来源与不可信内容边界 |
 | 继续生成 | 侧栏 | 请求失败后，点击出现的“继续生成”按钮继续对话 |
 
-点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_follow_tab { activate: true }` 将页面切到前台。
+点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_follow_tab { activate: true }` 将页面切到前台。
 
 ## 详细安装与使用
 
-前置要求：Node.js `^24.22.3 || >=26.13.1`、Corepack/pnpm，以及 Chrome 125+ 或 Firefox 140+。Windows 还需要系统自带的 Windows PowerShell 5.1，或 PowerShell 7+。
+前置要求：Node.js `^24.22.3 || >=26.13.1`、Corepack/pnpm，以及 Chrome/Edge 125+ 或 Firefox 140+。Windows 还需要系统自带的 Windows PowerShell 5.1，或 PowerShell 7+。
 
 ### 安装或更新
 
-运行[快速安装命令](#快速安装)即可安装或更新。安装器打开 `chrome://extensions` 后，首次安装时加载 `~/.dsh/browser-extension` 目录；更新后点击**重新加载**。如果 dsh 已在运行，请重启。
+运行[快速安装命令](#快速安装)即可安装或更新。安装器会在所选浏览器中打开 `edge://extensions` 或 `chrome://extensions`；首次安装时加载 `~/.dsh/browser-extension` 目录，更新后点击**重新加载**。如果 dsh 已在运行，请重启。
+
+安装器会在 Windows、macOS 和 Linux 上检测 Chrome、Edge、Chromium。检测到多个浏览器时，会请你选择，并保存选择供后续更新使用。非交互安装遇到多个浏览器时，需要设置 `DSH_BROWSER=edge`、`chrome` 或 `chromium`。指定 Edge 的方法：
+
+- macOS/Linux：在快速安装命令的 `bash` 前添加 `DSH_BROWSER=edge`（`curl … | DSH_BROWSER=edge bash`）；源码目录中可以运行 `DSH_BROWSER=edge ./scripts/install.sh`。
+- Windows：在 PowerShell 安装命令之前运行 `$env:DSH_BROWSER='edge'`。
+
+浏览器安装在自定义位置时，同时设置 `DSH_BROWSER_PATH`，填写浏览器可执行文件的绝对路径；macOS 可以填写 `.app` 路径。设置 `DSH_BROWSER=auto` 可以重新选择。只有设置 `DSH_INSTALL_BROWSER=1` 才会自动安装浏览器；Linux 需要提前配置所选浏览器的软件包仓库。
 
 如需从源码 checkout 安装当前分支：
 
@@ -131,7 +138,7 @@ cd ~/.dsh/dsh-browser && pnpm start
 npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
-Chrome 本机使用无需配置；Firefox 需要填写上述本地桥 token。打开页面，点击 DeepSeek 鲸鱼图标，等待侧边栏显示**已连接**。已有 HTTP(S) 标签页会在第一次操作时自动加载。在浏览器受保护页面和扩展商店中，模型可以读取标签页元数据，并通过浏览器级能力导航到 HTTP(S)、后退、前进和刷新，但不能读取或操作受保护页面的 DOM。
+Chrome 和 Edge 本机使用无需配置；Firefox 需要填写上述本地桥 token。打开页面，点击 DeepSeek 鲸鱼图标，等待侧边栏显示**已连接**。已有 HTTP(S) 标签页会在第一次操作时自动加载。在浏览器受保护页面和扩展商店中，模型可以读取标签页元数据，并通过浏览器级能力导航到 HTTP(S)、后退、前进和刷新，但不能读取或操作受保护页面的 DOM。
 
 如果需要在侧边栏关闭时直接从 DSH 调用浏览器工具，请在扩展设置中开启**保持后台连接**并保存。后台连接会等待其他浏览器 Profile 释放连接；点击**重新连接**可以主动接管。详细行为见[连接说明](extensions/dsh-browser/README.zh.md#安装与使用)。
 
@@ -146,7 +153,7 @@ Chrome 本机使用无需配置；Firefox 需要填写上述本地桥 token。�
 
 ## 开发
 
-桥接插件和 Chrome/Firefox 扩展都属于本仓库 workspace；所有命令均在本仓库根目录执行。首次开发安装运行 `pnpm install`。
+桥接插件和 Chrome/Edge/Firefox 扩展都属于本仓库 workspace；所有命令均在本仓库根目录执行。首次开发安装运行 `pnpm install`。
 
 开发文档：[浏览器桥插件](packages/browser/bridge-browser/README.zh.md)与[浏览器扩展](extensions/dsh-browser/README.zh.md)。
 

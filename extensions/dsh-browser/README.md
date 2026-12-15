@@ -1,4 +1,4 @@
-# dsh Browser Control Extension (Chrome and Firefox MV3)
+# dsh Browser Control Extension (Chrome, Edge, and Firefox MV3)
 
 English | [中文](README.zh.md)
 
@@ -45,9 +45,9 @@ pnpm --filter dsh-browser-extension run build:firefox
 pnpm --filter dsh-browser-extension run test
 ```
 
-Run these commands from the repository root. Chrome outputs to `extensions/dsh-browser/dist/`; Firefox outputs to `extensions/dsh-browser/dist-firefox/`.
+Run these commands from the repository root. Chrome and Edge share the output at `extensions/dsh-browser/dist/`; Firefox outputs to `extensions/dsh-browser/dist-firefox/`.
 
-For extension development, load `extensions/dsh-browser/dist/` from `chrome://extensions`, or load `extensions/dsh-browser/dist-firefox/manifest.json` from `about:debugging#/runtime/this-firefox`. Rebuild and reload after code changes.
+For extension development, load `extensions/dsh-browser/dist/` from `chrome://extensions` in Chrome or `edge://extensions` in Edge. For Firefox, load `extensions/dsh-browser/dist-firefox/manifest.json` from `about:debugging#/runtime/this-firefox`. Rebuild and reload after code changes.
 
 ## Install and use
 
@@ -115,19 +115,19 @@ The developer-tools group drives the controlled tab through the Chrome debugger 
 
 - **Off by default**: developer-tools calls ask for approval until the user grants consent through Settings or the current side-panel session. The dialog offers allow once, trust this session, or deny. Session trust expires when the last panel closes or the worker restarts. The blanket **Allow unrestricted browser control** switch and the persistent origin allowlist never cover this group.
 - **Persistent consent**: **Allow developer tools** in Settings authorizes the group across panel sessions. Turning it off detaches the debugger and cancels in-flight devtools calls, including calls allowed by session trust. Navigation cancels pending approvals for the replaced document.
-- **One debugger per tab**: Chrome refuses a second debugger, so the browser's own DevTools cannot stay open on the same tab while capture is attached. The tool result explains this and tells you to close DevTools on that tab.
+- **One debugger per tab**: Chrome and Edge refuse a second debugger, so the browser's own DevTools cannot stay open on the same tab while capture is attached. The tool result explains this and tells you to close DevTools on that tab.
 - **Data handling**: capture is in memory only, bounded to 200 requests and 500 console entries, and resets on attach and on every top-level navigation. `Authorization`, `Cookie`, `Set-Cookie`, and similar header values are shown as `[redacted]` unless a call explicitly opts in, and bodies of authentication-shaped URLs are redacted by default.
-- **Platform**: Chrome only. The Firefox build does not request the `debugger` permission, so the host never registers the group there.
+- **Platform**: Chrome and Edge. The Firefox build does not request the `debugger` permission, so the host never registers the group there.
 
 ## Permissions
 
-Chrome uses `sidePanel`; Firefox uses `sidebar_action`. Both request `storage` (settings and recent sessions), `notifications` (optional approval reminders), `tabs` + `activeTab` + `scripting` (observe tab changes and instrument the controlled tab), `webNavigation` (bind operations to frame documents), `alarms` (background keepalive), and `<all_urls>` host access. Content scripts run on HTTP(S) pages. Chrome additionally requests `debugger` for trusted input and developer tools, plus `clipboardWrite` and `offscreen` for clipboard operations. Firefox omits these Chrome-specific capabilities. Firefox's AMO manifest declares the browsing activity, website content/activity, and personal communications sent to the configured dsh/model service. The extension can activate a tab through an explicit return-to-page action or `browser_follow_tab { activate: true }`; manual tab switches require a control-handoff decision.
+Chrome and Edge use `sidePanel`; Firefox uses `sidebar_action`. All builds request `storage` (settings and recent sessions), `notifications` (optional approval reminders), `tabs` + `activeTab` + `scripting` (observe tab changes and instrument the controlled tab), `webNavigation` (bind operations to frame documents), `alarms` (background keepalive), and `<all_urls>` host access. Content scripts run on HTTP(S) pages. The Chrome/Edge build additionally requests `debugger` for trusted input and developer tools, plus `clipboardWrite` and `offscreen` for clipboard operations. Firefox's AMO manifest declares the browsing activity, website content/activity, and personal communications sent to the configured dsh/model service. The extension can activate a tab through an explicit return-to-page action or `browser_follow_tab { activate: true }`; manual tab switches require a control-handoff decision.
 
 ## Known limitations
 
 - Only one extension connection at a time. Background connection is opt-in and only claims an idle bridge. An explicit reconnect can take over; the replaced profile persists its yielded state across restarts.
-- Developer tools require Chrome 125+, a setting/session grant or per-call approval, and an available debugger connection. Chrome shows its debugging banner while the connection remains attached, including during network capture.
+- Developer tools require Chrome/Edge 125+, a setting/session grant or per-call approval, and an available debugger connection. The browser shows its debugging banner while the connection remains attached, including during network capture.
 - Tab affinity is global to that extension connection rather than per chat session.
 - Accessible cross-origin iframes are snapshotted and operated with stable `(frame, index)` addresses. Restricted or short-lived frames are reported as unavailable without failing the whole page snapshot.
 - No automatic token rotation.
-- Synthetic `browser_press` events do not trigger browser-native default actions such as Tab focus movement, arrow-key scrolling, or Enter activation. Chrome's trusted input channel supports these actions; Firefox uses synthetic input.
+- Synthetic `browser_press` events do not trigger browser-native default actions such as Tab focus movement, arrow-key scrolling, or Enter activation. The Chrome/Edge trusted input channel supports these actions; Firefox uses synthetic input.

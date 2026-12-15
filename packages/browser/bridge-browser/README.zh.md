@@ -59,7 +59,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 ## 安全模型
 
-- 扩展通过独立回环端口上的 `/ext/bridge` 和 `/ext/bridge/idle` 连接，服务发现返回该端口的地址。首帧必须在 5 秒内发送 `hello`；回环来源的 Chrome 扩展可免填 token，其余来源需要通过 bearer token 认证。
+- 扩展通过独立回环端口上的 `/ext/bridge` 和 `/ext/bridge/idle` 连接，服务发现返回该端口的地址。首帧必须在 5 秒内发送 `hello`；回环来源的 Chrome/Edge 扩展可免填 token，其余来源需要通过 bearer token 认证。
 - `/api` 载体钉在回环上的方法（`settings.*`、`credentials.*`、`host.pickDirectory`、`host.openPath`）对非回环来源**即使 token 正确也拒绝**——对 `--host 0.0.0.0` 部署的纵深防御。
 - 同一时间只有一个活动连接。通过 `/ext/bridge` 认证的新连接会接管连接，并以状态码 `4000` 关闭原连接。`/ext/bridge/idle` 在认证后原子检查连接是否空闲；服务已有使用者时，以状态码 `4003` 关闭申请者的连接，并保留当前连接。
 - 发现信标（固定回环端口上的 `/ext/bridge-config`）给出桥接地址、宿主 pid、启动时间和 `idleClaim: true` 能力标记。它只绑定 `127.0.0.1`，不发送 CORS 响应头；HTTP 请求和 WebSocket 握手均检查 `Host` 请求头，拒绝外部域名和错误端口，防止 DNS rebinding。响应内容不携带 bearer token。宿主绑定非回环地址时，整个信标会被跳过。
@@ -85,15 +85,15 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 | `browser_click` | 按编号或选择器点击、双击；支持鼠标按键和修饰键。 |
 | `browser_type` | 按编号/选择器或向当前焦点输入文本；`replace` 先选中内容，`mode` 选择光标插入或逐字符按键。 |
 | `browser_press` | 单键或组合键（`modifiers`），`action: down/up` 跨调用按住，`repeat` 重复。 |
-| `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；把本机文件附加到 file input（系统粘贴与上传在 Chrome 可用）。 |
+| `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；把本机文件附加到 file input（系统粘贴与上传在 Chrome 和 Edge 可用）。 |
 | `browser_scroll` / `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | 页面滚动与导航；滚动时可用 `frame` 指定 iframe。 |
 | `browser_get_text` / `browser_wait` | 读区域文本 / 稳定检测。 |
 
-点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_follow_tab { activate: true }` 将页面切到前台。
+点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_follow_tab { activate: true }` 将页面切到前台。
 
 ### 开发者工具（高权限）
 
-该组只在已连接的扩展声明 `devTools` 能力时注册，Chrome 构建会声明，Firefox 构建不会。该组随连接建立/断开而注册/注销：新认证连接到来时按其声明决定注册，最后一个连接断开后宿主会收到通知并注销该组。每次调用需要设置中的**允许开发者工具**、当前侧栏会话授权或逐次审批（仅允许一次 / 本次会话信任 / 拒绝）。最后一个侧栏关闭或 worker 重启后，会话信任失效。「完全控制浏览器」开关与持久化 origin 白名单不覆盖这一组。
+该组只在已连接的扩展声明 `devTools` 能力时注册，Chrome/Edge 构建会声明，Firefox 构建不会。该组随连接建立/断开而注册/注销：新认证连接到来时按其声明决定注册，最后一个连接断开后宿主会收到通知并注销该组。每次调用需要设置中的**允许开发者工具**、当前侧栏会话授权或逐次审批（仅允许一次 / 本次会话信任 / 拒绝）。最后一个侧栏关闭或 worker 重启后，会话信任失效。「完全控制浏览器」开关与持久化 origin 白名单不覆盖这一组。
 
 | 工具 | 用途 |
 |---|---|
@@ -103,7 +103,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 | `browser_devtools_network` | 对受控标签页开始 / 停止 / 查询网络抓包。 |
 | `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | 列出已捕获请求、查看单条完整内容、获取请求或响应正文。凭据类请求头（`Authorization`、`Cookie` 等）默认脱敏，除非单次调用显式选择；疑似认证 URL 的正文默认脱敏。 |
 
-抓包说明：Chrome 同一标签页只允许一个调试器，因此附加期间浏览器自带的开发者工具无法在该标签页打开，错误信息会点明这一原因。抓包数据保存在内存中且有上限（200 条请求、500 条控制台记录），附加时与每次顶层导航时都会重置。所有返回的页面数据都视为不可信输入。
+抓包说明：Chrome 和 Edge 同一标签页只允许一个调试器，因此附加期间浏览器自带的开发者工具无法在该标签页打开，错误信息会点明这一原因。抓包数据保存在内存中且有上限（200 条请求、500 条控制台记录），附加时与每次顶层导航时都会重置。所有返回的页面数据都视为不可信输入。
 
 ## 扩展点
 

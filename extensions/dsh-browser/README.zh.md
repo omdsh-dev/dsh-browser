@@ -1,4 +1,4 @@
-# dsh 浏览器操作扩展（Chrome 与 Firefox MV3）
+# dsh 浏览器操作扩展（Chrome、Edge 与 Firefox MV3）
 
 [English](README.md) | 中文
 
@@ -45,9 +45,9 @@ pnpm --filter dsh-browser-extension run build:firefox
 pnpm --filter dsh-browser-extension run test
 ```
 
-请在仓库根目录执行这些命令。Chrome 产物输出到 `extensions/dsh-browser/dist/`；Firefox 产物输出到 `extensions/dsh-browser/dist-firefox/`。
+请在仓库根目录执行这些命令。Chrome 和 Edge 共用 `extensions/dsh-browser/dist/` 中的产物；Firefox 产物输出到 `extensions/dsh-browser/dist-firefox/`。
 
-开发扩展时，Chrome 从 `chrome://extensions` 加载 `extensions/dsh-browser/dist/`；Firefox 从 `about:debugging#/runtime/this-firefox` 加载 `extensions/dsh-browser/dist-firefox/manifest.json`。代码更新后需重新构建并重新加载。
+开发扩展时，Chrome 从 `chrome://extensions`、Edge 从 `edge://extensions` 加载 `extensions/dsh-browser/dist/`；Firefox 从 `about:debugging#/runtime/this-firefox` 加载 `extensions/dsh-browser/dist-firefox/manifest.json`。代码更新后需重新构建并重新加载。
 
 ## 安装与使用
 
@@ -87,19 +87,19 @@ pnpm --filter dsh-browser-extension run test
 
 - **默认关闭**：用户通过设置或当前侧栏会话授权之前，开发者工具调用会请求审批。弹窗提供仅允许一次、本次会话信任、拒绝。最后一个侧栏关闭或 worker 重启后，会话信任失效。**允许模型完全控制浏览器**开关与持久化 origin 白名单都不覆盖这一组。
 - **持久授权**：设置里的**允许开发者工具**跨侧栏会话授权这一组工具。关闭设置会断开调试器并取消进行中的开发者工具调用，包括通过会话信任允许的调用。页面导航会取消旧文档尚未完成的审批。
-- **每个标签页只允许一个调试器**：Chrome 会拒绝第二个调试器，因此附加期间浏览器自带的开发者工具无法在同一标签页打开。工具返回会说明原因并提示先关闭该标签页的 DevTools。
+- **每个标签页只允许一个调试器**：Chrome 和 Edge 会拒绝第二个调试器，因此附加期间浏览器自带的开发者工具无法在同一标签页打开。工具返回会说明原因并提示先关闭该标签页的 DevTools。
 - **数据处理**：抓包只存在内存中，上限为 200 条请求与 500 条控制台记录，附加时与每次顶层导航时都会重置。`Authorization`、`Cookie`、`Set-Cookie` 等请求头默认显示为 `[redacted]`，除非某次调用显式选择；疑似认证 URL 的正文默认脱敏。
-- **平台**：仅 Chrome。Firefox 构建不申请 `debugger` 权限，因此宿主也不会在该平台注册这一组工具。
+- **平台**：Chrome 和 Edge。Firefox 构建不申请 `debugger` 权限，因此宿主也不会在该平台注册这一组工具。
 
 ## 权限说明
 
-Chrome 使用 `sidePanel`，Firefox 使用 `sidebar_action`。两者都申请 `storage`（设置与最近会话）、`notifications`（可选的审批提醒）、`tabs` + `activeTab` + `scripting`（观察切页并向受控标签页注入脚本）、`webNavigation`（将操作绑定到 frame 文档）、`alarms`（后台保活）和 `<all_urls>` 主机权限。内容脚本在 HTTP(S) 页面运行。Chrome 还申请用于真实输入和开发者工具的 `debugger`，以及用于剪贴板操作的 `clipboardWrite` 和 `offscreen`。Firefox 不申请这些 Chrome 专用能力。Firefox AMO manifest 声明了发送给用户配置的 dsh/模型服务的浏览活动、网页内容与操作、对话内容。显式返回助手页面或调用 `browser_follow_tab { activate: true }` 可以激活标签页；手动切换标签页需要确认控制权交接。
+Chrome 和 Edge 使用 `sidePanel`，Firefox 使用 `sidebar_action`。各版本都申请 `storage`（设置与最近会话）、`notifications`（可选的审批提醒）、`tabs` + `activeTab` + `scripting`（观察切页并向受控标签页注入脚本）、`webNavigation`（将操作绑定到 frame 文档）、`alarms`（后台保活）和 `<all_urls>` 主机权限。内容脚本在 HTTP(S) 页面运行。Chrome/Edge 构建还申请用于真实输入和开发者工具的 `debugger`，以及用于剪贴板操作的 `clipboardWrite` 和 `offscreen`。Firefox AMO manifest 声明了发送给用户配置的 dsh/模型服务的浏览活动、网页内容与操作、对话内容。显式返回助手页面或调用 `browser_follow_tab { activate: true }` 可以激活标签页；手动切换标签页需要确认控制权交接。
 
 ## 已知限制
 
 - 同时只有一个扩展连接桥。后台连接需要用户开启，并且只接入空闲服务。用户可以点击重新连接主动接管，被替换的 Profile 会跨浏览器重启保存让出连接的状态。
-- 开发者工具需要 Chrome 125 以上、设置或会话授权或逐次审批，以及可用的调试连接。连接保持期间会显示 Chrome 的调试提示，包括网络抓包期间。
+- 开发者工具需要 Chrome/Edge 125 以上、设置或会话授权或逐次审批，以及可用的调试连接。连接保持期间会显示浏览器的调试提示，包括网络抓包期间。
 - 标签页绑定属于整个扩展连接，而不是单个对话会话。
 - 可访问的跨源 iframe 会进入快照，并通过稳定的 `(frame, index)` 地址执行操作；受保护或已销毁的 frame 会标记为不可访问，不影响整页快照。
 - 令牌无自动轮换。
-- `browser_press` 的合成按键不触发浏览器原生默认行为，例如 Tab 焦点移动、方向键滚动或 Enter 激活。Chrome 的真实输入通道支持这些操作；Firefox 使用合成输入。
+- `browser_press` 的合成按键不触发浏览器原生默认行为，例如 Tab 焦点移动、方向键滚动或 Enter 激活。Chrome 和 Edge 的真实输入通道支持这些操作；Firefox 使用合成输入。

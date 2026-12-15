@@ -4,11 +4,11 @@
 
 <img width="1701" height="897" alt="dsh Browser Control" src="https://github.com/user-attachments/assets/3b1f3a25-f962-4e02-a9ef-d23e0d01fc8e" />
 
-Connect [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to the Chrome or Firefox tabs you are already using. The model can read page content, operate controls, navigate, and manage tabs while preserving your login state, session, and cookies. A side panel or sidebar provides the conversation UI.
+Connect [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to the Chrome, Edge, or Firefox tabs you are already using. The model can read page content, operate controls, navigate, and manage tabs while preserving your login state, session, and cookies. A side panel or sidebar provides the conversation UI.
 
 New here? The [project website](https://omdsh-dev.github.io/dsh-browser/) walks through how it works, the benchmark results, and installation on one page.
 
-`dsh` is DeepSeek AI's open-source, plugin-based agent harness. This repository provides a companion browser bridge plugin and Chrome/Firefox MV3 extension as one standalone pnpm workspace.
+`dsh` is DeepSeek AI's open-source, plugin-based agent harness. This repository provides a companion browser bridge plugin and Chrome/Edge/Firefox MV3 extension as one standalone pnpm workspace.
 
 Pages become structured text with a numbered inventory of interactive elements. Tools address elements by number or selector; `browser_screenshot` captures the controlled tab's viewport after approval. The side panel also accepts PNG, JPEG, WebP, and GIF attachments when the host advertises image support.
 
@@ -17,7 +17,7 @@ Pages become structured text with a numbered inventory of interactive elements. 
 
 ## Quick install
 
-The installer installs the bridge plugin and Chrome extension.
+The installer installs the bridge plugin and the extension for Chrome, Edge, or Chromium.
 
 macOS and Linux:
 
@@ -31,7 +31,7 @@ Windows, in PowerShell:
 $s="$env:TEMP\dsh-install.ps1"; irm https://raw.githubusercontent.com/Lum1104/dsh-browser/refs/heads/main/scripts/install.ps1 -OutFile $s; powershell -NoProfile -ExecutionPolicy Bypass -File $s
 ```
 
-When the installer opens `chrome://extensions`, follow its instructions to load or reload **dsh Browser Assistant**. If dsh is already running, restart it after installation. See [Detailed installation and usage](#detailed-installation-and-usage) for prerequisites, startup commands, updates, and developer installation.
+The installer opens the selected browser's extension page: `edge://extensions` for Edge, or `chrome://extensions` for Chrome and Chromium. Follow its instructions to load or reload **dsh Browser Assistant**. If dsh is already running, restart it after installation. See [Detailed installation and usage](#detailed-installation-and-usage) for browser selection, prerequisites, startup commands, updates, and developer installation.
 
 > [!IMPORTANT]
 > The unscoped [`dsh-browser`](https://www.npmjs.com/package/dsh-browser) package on npm belongs to a different project and is not affiliated with this repository. This project is not currently published as an npm package; use the installer above.
@@ -57,7 +57,7 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 | Press keys | `browser_press` | Single keys or chords (`modifiers`); `action: down/up` holds a key across calls and `repeat` repeats it |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event or a real platform shortcut |
-| Files | `browser_upload` | Attach local files to an `input[type=file]` (Chrome) |
+| Files | `browser_upload` | Attach local files to an `input[type=file]` (Chrome and Edge) |
 | Navigate | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | Navigation inside the controlled tab, or open a URL in a new tab and follow it (`active:false` keeps the current tab in front) |
 | List tabs | `browser_list_tabs` | List accessible tabs with stable IDs, titles, URLs, window/index metadata, and active/controlled state |
 | Follow tab | `browser_follow_tab` | Bind later browser tools to a tab returned by `browser_list_tabs`; it stays in the background unless `activate: true` |
@@ -68,15 +68,22 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 | Quote a selection | side panel composer | Text you highlight in the page appears in the composer and is sent with your next message as fenced, attributed page content |
 | Continue generating | side panel | Continue an interrupted response when the host offers it |
 
-Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome uses its debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
+Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
 
 ## Detailed installation and usage
 
-Requirements: Node.js `^24.22.3 || >=26.13.1`, Corepack/pnpm, and Chrome 125+ or Firefox 140+. Windows additionally needs Windows PowerShell 5.1, which ships with Windows, or PowerShell 7+.
+Requirements: Node.js `^24.22.3 || >=26.13.1`, Corepack/pnpm, and Chrome/Edge 125+ or Firefox 140+. Windows additionally needs Windows PowerShell 5.1, which ships with Windows, or PowerShell 7+.
 
 ### Install or update
 
-Run the [quick install command](#quick-install) to install or update. The installer opens `chrome://extensions`; load `~/.dsh/browser-extension` as an unpacked extension the first time, or click **Reload** after an update. Restart dsh if it is already running.
+Run the [quick install command](#quick-install) to install or update. The installer opens `edge://extensions` or `chrome://extensions` in your selected browser; load `~/.dsh/browser-extension` as an unpacked extension the first time, or click **Reload** after an update. Restart dsh if it is already running.
+
+The installer detects Chrome, Edge, and Chromium on Windows, macOS, and Linux. When several are installed, it asks you to choose and remembers that browser for updates. Noninteractive installations must set `DSH_BROWSER=edge`, `chrome`, or `chromium` when several browsers are available. To select Edge explicitly:
+
+- macOS/Linux: append `DSH_BROWSER=edge` before `bash` in the quick install command (`curl … | DSH_BROWSER=edge bash`), or run `DSH_BROWSER=edge ./scripts/install.sh` from a checkout.
+- Windows: run `$env:DSH_BROWSER='edge'` before the PowerShell install command.
+
+For a custom location, also set `DSH_BROWSER_PATH` to the absolute browser executable path, or the `.app` path on macOS. Set `DSH_BROWSER=auto` to choose again. Browser installation remains opt-in through `DSH_INSTALL_BROWSER=1`; Linux package installation requires the selected browser's package repository to be configured.
 
 To install the current branch from a source checkout instead:
 
@@ -131,7 +138,7 @@ From a source checkout, run `pnpm start` in the repository root. The exact suppo
 npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
-Local Chrome use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM.
+Local Chrome and Edge use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM.
 
 ## Troubleshooting
 
@@ -145,7 +152,7 @@ Local Chrome use requires no configuration; Firefox requires the local bridge to
 
 ## Development
 
-The bridge plugin and Chrome/Firefox extension are both members of this repository's workspace. Run all commands from the repository root. For the first development installation, run `pnpm install`.
+The bridge plugin and Chrome/Edge/Firefox extension are both members of this repository's workspace. Run all commands from the repository root. For the first development installation, run `pnpm install`.
 
 Package documentation: [browser bridge](packages/browser/bridge-browser/README.md) and [browser extension](extensions/dsh-browser/README.md).
 

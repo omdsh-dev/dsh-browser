@@ -1,7 +1,7 @@
 {
   "name": "dsh-browser",
   "version": "0.1.9",
-  "description": "Standalone dsh browser bridge and controlled-tab Chrome/Firefox extension workspace",
+  "description": "Standalone dsh browser bridge and controlled-tab Chrome/Edge/Firefox extension workspace",
   "author": "Yuxiang Lin",
   "license": "MIT",
   "private": true,

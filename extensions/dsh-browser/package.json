@@ -1,6 +1,6 @@
 {
   "name": "dsh-browser-extension",
-  "description": "Chrome and Firefox MV3 extension: sidebar chat and browser tools for a local dsh instance",
+  "description": "Chrome, Edge, and Firefox MV3 extension: sidebar chat and browser tools for a local dsh instance",
   "version": "0.1.9",
   "author": "Yuxiang Lin",
   "license": "MIT",

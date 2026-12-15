@@ -77,7 +77,7 @@ permission switch and answers `provisional-session` for everything else.
 
 ## Security model
 
-- Extensions connect to `/ext/bridge` and `/ext/bridge/idle` on the dedicated loopback port advertised by discovery. The first frame must be `hello` within 5 seconds. Loopback Chrome extension origins may omit the token; other origins require bearer-token authentication.
+- Extensions connect to `/ext/bridge` and `/ext/bridge/idle` on the dedicated loopback port advertised by discovery. The first frame must be `hello` within 5 seconds. Loopback Chrome/Edge extension origins may omit the token; other origins require bearer-token authentication.
 - Gateway methods the `/api` carrier pins to loopback (`settings.*`, `credentials.*`, `host.pickDirectory`, `host.openPath`) are refused for non-loopback remotes **even with a valid token** — defense in depth for `--host 0.0.0.0` deployments.
 - One active connection at a time. An authenticated `/ext/bridge` connection replaces the previous owner with close code `4000`. `/ext/bridge/idle` atomically accepts an authenticated connection only when the bridge is idle; an occupied bridge closes the applicant with `4003` and preserves its current owner.
 - The discovery beacon (`/ext/bridge-config` on a fixed loopback port) names the bridge URL, host pid, start time, and `idleClaim: true` capability. It binds `127.0.0.1`, sends no CORS headers, and checks the `Host` header on HTTP requests and WebSocket upgrades, rejecting foreign names and incorrect ports to prevent DNS rebinding. Responses never contain the bearer token. The beacon is skipped when the host binds a non-loopback interface.
@@ -103,15 +103,15 @@ Each `respond` carries a globally unique transport id as well as the host intera
 | `browser_click` | Click or double-click by index or selector; supports mouse buttons and modifiers. |
 | `browser_type` | Enter text by index/selector or into the focused element; `replace` selects existing content first, and `mode` chooses caret insertion or per-character keys. |
 | `browser_press` | Single keys or chords (`modifiers`), `action: down/up` to hold a key across calls, `repeat` to repeat. |
-| `browser_clipboard` / `browser_upload` | Write/paste text and rich HTML; attach local files to a file input (Chrome for system paste and upload). |
+| `browser_clipboard` / `browser_upload` | Write/paste text and rich HTML; attach local files to a file input (Chrome and Edge for system paste and upload). |
 | `browser_scroll` / `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | Page scrolling and navigation; `frame` selects an iframe for scrolling. |
 | `browser_get_text` / `browser_wait` | Read regions / settle detection. |
 
-Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome uses its debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
+Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
 
 ### Developer tools (high privilege)
 
-This group is registered only while the connected extension advertises the `devTools` capability, which Chrome builds do and Firefox builds do not. The group is (un)registered as connections come and go: a new authenticated connection advertises its capability, and when the last connection drops the host is notified so the group is unregistered again. Each call requires consent through **Allow developer tools** in Settings, a current side-panel session grant, or a per-call approval (allow once / trust this session / deny). Session trust expires when the last panel closes or the worker restarts. The blanket browser-control switch and the persistent origin allowlist do not cover this group.
+This group is registered only while the connected extension advertises the `devTools` capability, which the Chrome/Edge build does and the Firefox build does not. The group is (un)registered as connections come and go: a new authenticated connection advertises its capability, and when the last connection drops the host is notified so the group is unregistered again. Each call requires consent through **Allow developer tools** in Settings, a current side-panel session grant, or a per-call approval (allow once / trust this session / deny). Session trust expires when the last panel closes or the worker restarts. The blanket browser-control switch and the persistent origin allowlist do not cover this group.
 
 | Tool | Purpose |
 |---|---|
@@ -121,7 +121,7 @@ This group is registered only while the connected extension advertises the `devT
 | `browser_devtools_network` | Start/stop/status network capture for the controlled tab. |
 | `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | List captured requests, read one in full, and fetch a request or response body. Credential headers (`Authorization`, `Cookie`, …) are redacted unless the caller opts in per call, and bodies of authentication-shaped URLs are redacted by default. |
 
-Capture notes: Chrome allows only one debugger per tab, so the browser's own DevTools cannot stay open on a tab while capture is attached; the error names that cause. Capture is in-memory, bounded (200 requests, 500 console entries) and resets on attach and on every top-level navigation. All returned page data is untrusted input.
+Capture notes: Chrome and Edge allow only one debugger per tab, so the browser's own DevTools cannot stay open on a tab while capture is attached; the error names that cause. Capture is in-memory, bounded (200 requests, 500 console entries) and resets on attach and on every top-level navigation. All returned page data is untrusted input.
 
 ## Extension points
 

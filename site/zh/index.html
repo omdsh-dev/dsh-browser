@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dsh 浏览器操作</title>
-<meta name="description" content="把 DeepSeek Harness 连接到你正在使用的 Chrome 或 Firefox 标签页。它以结构化文本读取页面，经你批准后操作页面，不需要视觉模型。">
+<meta name="description" content="把 DeepSeek Harness 连接到你正在使用的 Chrome、Edge 或 Firefox 标签页。它以结构化文本读取页面，经你批准后操作页面，不需要视觉模型。">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://omdsh-dev.github.io/dsh-browser/zh/">
@@ -48,7 +48,7 @@
     <dl class="meta">
       <div><dt>类别</dt><dd>浏览器自动化</dd></div>
       <div><dt>开发者</dt><dd>Yuxiang Lin</dd></div>
-      <div><dt>浏览器</dt><dd>Chrome 125+、Firefox 140+</dd></div>
+      <div><dt>浏览器</dt><dd>Chrome/Edge 125+、Firefox 140+</dd></div>
       <div><dt>版本</dt><dd data-v="version">0.1.9</dd></div>
       <div><dt>许可</dt><dd>MIT 开源</dd></div>
     </dl>
@@ -154,7 +154,7 @@
       </div>
       <div>
         <h3>浏览器扩展</h3>
-        <p>适用于 Chrome 和 Firefox 的 Manifest V3 扩展。它负责读取和操作页面，你在它的侧边栏里对话和审批。</p>
+        <p>适用于 Chrome、Edge 和 Firefox 的 Manifest V3 扩展。它负责读取和操作页面，你在它的侧边栏里对话和审批。</p>
       </div>
     </div>
     <dl class="spec" data-reveal>
@@ -169,7 +169,7 @@
         <dt>操作</dt>
         <dd>
           <p class="tools"><code>browser_click</code> <code>browser_type</code> <code>browser_press</code> <code>browser_scroll</code> <code>browser_clipboard</code> <code>browser_upload</code></p>
-          <p>带鼠标按键和修饰键的点击、兼容 React 和 Vue 受控组件的文本输入、组合键、剪贴板粘贴，以及 Chrome 上的文件上传。跨域 iframe 内同样可用。</p>
+          <p>带鼠标按键和修饰键的点击、兼容 React 和 Vue 受控组件的文本输入、组合键、剪贴板粘贴，以及 Chrome 和 Edge 上的文件上传。跨域 iframe 内同样可用。</p>
         </dd>
       </div>
       <div>
@@ -187,7 +187,7 @@
         </dd>
       </div>
       <div>
-        <dt>开发者工具 <small>Chrome，需单独授权</small></dt>
+        <dt>开发者工具 <small>Chrome/Edge，需单独授权</small></dt>
         <dd>
           <p class="tools"><code>browser_devtools_elements</code> <code>browser_devtools_network</code> 等</p>
           <p>查看计算样式和命中的规则，现场修改 CSS 与属性，查看已捕获的网络请求。</p>
@@ -238,7 +238,7 @@
   <section class="section install wrap" id="install">
     <div class="head" data-reveal>
       <h2>一条命令完成安装</h2>
-      <p class="lede">安装器会装好桥插件和 Chrome 扩展。更新时再运行一次即可。</p>
+      <p class="lede">安装器会安装桥插件和适用于 Chrome、Edge、Chromium 的扩展。更新时再运行一次即可。</p>
     </div>
     <div data-reveal>
       <div class="tabs" role="tablist" aria-label="操作系统">
@@ -264,7 +264,7 @@
       <li>
         <span class="n">1</span>
         <h3>加载扩展</h3>
-        <p>安装器会打开 <code>chrome://extensions</code>。首次安装时加载 <code>~/.dsh/browser-extension</code> 目录，更新后点击“重新加载”。</p>
+        <p>安装器会在所选浏览器中打开 <code>edge://extensions</code> 或 <code>chrome://extensions</code>。首次安装时加载 <code>~/.dsh/browser-extension</code> 目录，更新后点击“重新加载”。</p>
       </li>
       <li>
         <span class="n">2</span>
@@ -277,7 +277,7 @@
         <p>打开任意网页，点击 DeepSeek 鲸鱼图标，等侧边栏显示“已连接”。</p>
       </li>
     </ol>
-    <p class="note">需要 DSH <span data-v="dsh">0.3.0-rc.1</span>、Node.js ^24.22.3 或 26.13.1 及以上、Corepack 与 pnpm，以及 Chrome 125 及以上。Firefox 140 及以上需要从源码构建，并填写桥接 token。<a class="more" href="https://github.com/Lum1104/dsh-browser/blob/main/README.zh.md#详细安装与使用">完整安装说明</a></p>
+    <p class="note">需要 DSH <span data-v="dsh">0.3.0-rc.1</span>、Node.js ^24.22.3 或 26.13.1 及以上、Corepack 与 pnpm，以及 Chrome/Edge 125 及以上。Firefox 140 及以上需要从源码构建，并填写桥接 token。<a class="more" href="https://github.com/Lum1104/dsh-browser/blob/main/README.zh.md#详细安装与使用">完整安装说明</a></p>
     <p class="note">npm 上未加 scope 的 <code>dsh-browser</code> 包属于另一个项目。本项目没有发布 npm 包，请使用上面的安装器。</p>
   </section>
 

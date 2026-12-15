@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dsh Browser Control</title>
-<meta name="description" content="Connect DeepSeek Harness to the Chrome or Firefox tabs you already use. It reads pages as structured text and operates them with your approval. No vision model needed.">
+<meta name="description" content="Connect DeepSeek Harness to the Chrome, Edge, or Firefox tabs you already use. It reads pages as structured text and operates them with your approval. No vision model needed.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://omdsh-dev.github.io/dsh-browser/">
@@ -48,7 +48,7 @@
     <dl class="meta">
       <div><dt>Category</dt><dd>Browser automation</dd></div>
       <div><dt>Developer</dt><dd>Yuxiang Lin</dd></div>
-      <div><dt>Browsers</dt><dd>Chrome 125+, Firefox 140+</dd></div>
+      <div><dt>Browsers</dt><dd>Chrome/Edge 125+, Firefox 140+</dd></div>
       <div><dt>Version</dt><dd data-v="version">0.1.9</dd></div>
       <div><dt>License</dt><dd>MIT, open source</dd></div>
     </dl>
@@ -154,7 +154,7 @@
       </div>
       <div>
         <h3>Browser extension</h3>
-        <p>A Manifest V3 extension for Chrome and Firefox. It reads and operates pages, and its side panel is where you chat and approve actions.</p>
+        <p>A Manifest V3 extension for Chrome, Edge, and Firefox. It reads and operates pages, and its side panel is where you chat and approve actions.</p>
       </div>
     </div>
     <dl class="spec" data-reveal>
@@ -169,7 +169,7 @@
         <dt>Act</dt>
         <dd>
           <p class="tools"><code>browser_click</code> <code>browser_type</code> <code>browser_press</code> <code>browser_scroll</code> <code>browser_clipboard</code> <code>browser_upload</code></p>
-          <p>Clicks with buttons and modifiers, text input that works with React and Vue controlled fields, key combinations, clipboard paste, and file upload on Chrome. Works inside cross-origin iframes.</p>
+          <p>Clicks with buttons and modifiers, text input that works with React and Vue controlled fields, key combinations, clipboard paste, and file upload on Chrome and Edge. Works inside cross-origin iframes.</p>
         </dd>
       </div>
       <div>
@@ -187,7 +187,7 @@
         </dd>
       </div>
       <div>
-        <dt>Developer tools <small>Chrome, separate authorization</small></dt>
+        <dt>Developer tools <small>Chrome/Edge, separate authorization</small></dt>
         <dd>
           <p class="tools"><code>browser_devtools_elements</code> <code>browser_devtools_network</code> and more</p>
           <p>Inspect computed styles and matched rules, edit CSS and attributes in place, and review captured network requests.</p>
@@ -238,7 +238,7 @@
   <section class="section install wrap" id="install">
     <div class="head" data-reveal>
       <h2>Install with one command</h2>
-      <p class="lede">The installer sets up the bridge plugin and the Chrome extension. Run it again to update.</p>
+      <p class="lede">The installer sets up the bridge plugin and the extension for Chrome, Edge, or Chromium. Run it again to update.</p>
     </div>
     <div data-reveal>
       <div class="tabs" role="tablist" aria-label="Operating system">
@@ -264,7 +264,7 @@
       <li>
         <span class="n">1</span>
         <h3>Load the extension</h3>
-        <p>The installer opens <code>chrome://extensions</code>. Load <code>~/.dsh/browser-extension</code> the first time, or click Reload after an update.</p>
+        <p>The installer opens <code>edge://extensions</code> or <code>chrome://extensions</code> in your selected browser. Load <code>~/.dsh/browser-extension</code> the first time, or click Reload after an update.</p>
       </li>
       <li>
         <span class="n">2</span>
@@ -277,7 +277,7 @@
         <p>Open any page, click the DeepSeek whale icon, and wait for the panel to show Connected.</p>
       </li>
     </ol>
-    <p class="note">Requires DSH <span data-v="dsh">0.3.0-rc.1</span>, Node.js ^24.22.3 or 26.13.1 and later, Corepack with pnpm, and Chrome 125 or later. Firefox 140 and later is built from source and needs the bridge token. <a class="more" href="https://github.com/Lum1104/dsh-browser#detailed-installation-and-usage">Full install guide</a></p>
+    <p class="note">Requires DSH <span data-v="dsh">0.3.0-rc.1</span>, Node.js ^24.22.3 or 26.13.1 and later, Corepack with pnpm, and Chrome/Edge 125 or later. Firefox 140 and later is built from source and needs the bridge token. <a class="more" href="https://github.com/Lum1104/dsh-browser#detailed-installation-and-usage">Full install guide</a></p>
     <p class="note">The unscoped <code>dsh-browser</code> package on npm is a different project. This one is not published to npm, so use the installer above.</p>
   </section>
 
