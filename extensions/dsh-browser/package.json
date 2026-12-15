@@ -15,7 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "marked": "^18.0.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

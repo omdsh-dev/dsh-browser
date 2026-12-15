@@ -19,6 +19,7 @@
     "test:browser": "node scripts/smoke-browser.mjs",
     "test:connection": "node scripts/smoke-persistent-connection.mjs",
     "test:native": "node --test native-host/*.test.mjs",
+    "test:security": "node --test --test-timeout=20000 scripts/tests/security-dependencies.test.mjs",
     "test:uninstall": "node --test scripts/tests/uninstall*.test.mjs",
     "test:uninstall:ui": "node scripts/smoke-uninstall-ui.mjs"
   },

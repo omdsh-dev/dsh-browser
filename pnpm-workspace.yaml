@@ -11,6 +11,11 @@ overrides:
   '@opentelemetry/api': 1.9.1
   # 修复 DSH 间接依赖中的跨域泄露、网络请求崩溃和文件解析拒绝服务。
   '@modelcontextprotocol/client@>=2.0.0 <2.3.0': 2.3.0
+  '@modelcontextprotocol/server@>=2.0.0 <2.3.0': 2.3.0
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  'ws@>=8.0.0 <8.23.0': 8.23.0
+  # 配合 upstream-skills 补丁使用 tar 8 的流式读取接口。
+  '@deepseek-ai/dsh-upstream-skills@0.3.0-rc.1>tar': 8.0.2
   'undici@>=8.0.0 <8.12.2': 8.12.2
   'fflate@>=0.8.0 <0.8.3': 0.8.3
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
@@ -27,3 +32,6 @@ allowBuilds:
 # 内测版 @deepseek-ai 包需要在发布后立即安装。
 minimumReleaseAgeExclude:
   - '@deepseek-ai/*'
+
+patchedDependencies:
+  '@deepseek-ai/dsh-upstream-skills@0.3.0-rc.1': patches/@deepseek-ai__dsh-upstream-skills@0.3.0-rc.1.patch

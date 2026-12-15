@@ -92,7 +92,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.20.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "scripts": {
     "test": "vitest run",
