@@ -274,6 +274,23 @@ describe('BridgeServer', () => {
     await waitFor(() => frames.some((frame) => frame.t === 'rpc.result' && frame.id === 'snapshot-1'))
 
     expect(injectBrowserSnapshot).toHaveBeenCalledWith('session-1', 'Page: Other target')
+
+    send(ws, {
+      t: 'rpc',
+      id: 'snapshot-named',
+      method: BRIDGE_INJECT_BROWSER_SNAPSHOT_METHOD,
+      payload: {
+        sessionId: 'session-1',
+        snapshot: 'Page: Named',
+        context: 'The user asked to read this browser page: Docs (https://example.com/docs).',
+      },
+    })
+    await waitFor(() => frames.some((frame) => frame.t === 'rpc.result' && frame.id === 'snapshot-named'))
+    expect(injectBrowserSnapshot).toHaveBeenCalledWith(
+      'session-1',
+      'Page: Named',
+      'The user asked to read this browser page: Docs (https://example.com/docs).',
+    )
     expect(h.callMock).not.toHaveBeenCalled()
     expect(frames).toContainEqual({
       t: 'rpc.result', id: 'snapshot-1', ok: true, result: { accepted: true },
@@ -806,5 +823,29 @@ describe('BridgeServer', () => {
     const countBefore = frames.filter((f) => f.t === 'event').length
     await new Promise((resolve) => { setTimeout(resolve, 80) })
     expect(frames.filter((f) => f.t === 'event').length).toBe(countBefore)
+  })
+
+  it('asks the connected extension for composer browser pages', async () => {
+    const h = await startBridge()
+    harnesses.push(h)
+    await expect(h.bridge.requestBrowserPages(new AbortController().signal))
+      .rejects.toThrow('no browser extension is connected')
+
+    const { ws, frames } = await connect(h.url)
+    send(ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => frames.some((frame) => frame.t === 'hello.ok'))
+
+    const pending = h.bridge.requestBrowserPages(new AbortController().signal)
+    await waitFor(() => frames.some((frame) => frame.t === 'browser.pages'))
+    const request = frames.find((frame) => frame.t === 'browser.pages')
+    expect(request?.t).toBe('browser.pages')
+    send(ws, {
+      t: 'browser.pages.result',
+      id: request && request.t === 'browser.pages' ? request.id : '',
+      ok: true,
+      tabs: [{ tabId: 7, title: 'Docs', url: 'https://example.com/docs' }],
+    })
+    await expect(pending).resolves.toEqual([{ tabId: 7, title: 'Docs', url: 'https://example.com/docs' }])
+    ws.close()
   })
 })

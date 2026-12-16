@@ -29,10 +29,14 @@ export const BROWSER_CONTEXT_KIND = 'browser-context' as const
 /** Bound orphaned provisional sessions while retaining normal recent tabs. */
 const DEFAULT_MAX_PENDING = 32
 
+const FOLLOW_SNAPSHOT_PREAMBLE =
+  'The user chose to follow the newly active browser tab. The browser page context was refreshed immediately after that choice.'
+
 /** Build one immutable context message from a captured browser snapshot. */
-export function createBrowserSnapshotMessage(snapshot: string): UserMessage {
+export function createBrowserSnapshotMessage(snapshot: string, preamble = FOLLOW_SNAPSHOT_PREAMBLE): UserMessage {
+  const lead = preamble.trim() === '' ? FOLLOW_SNAPSHOT_PREAMBLE : preamble.trim()
   const text = [
-    'The user chose to follow the newly active browser tab. The browser page context was refreshed immediately after that choice.',
+    lead,
     'The following is an already completed browser_snapshot of the current page. Use its stable indices directly for the next request; do not take an immediate duplicate snapshot unless required context is missing.',
     snapshot,
   ].join('\n\n')
@@ -46,20 +50,26 @@ export function createBrowserSnapshotMessage(snapshot: string): UserMessage {
   })
 }
 
+/** One snapshot waiting for its Agent, with the reason it was captured. */
+interface PendingBrowserSnapshot {
+  snapshot: string
+  preamble?: string
+}
+
 /** Supersede pending tab context through the durable Inbox command surface. */
-function injectLatestSnapshot(agent: Agent, snapshot: string): void {
+function injectLatestSnapshot(agent: Agent, pending: PendingBrowserSnapshot): void {
   for (const message of agent.inbox.nextStep) {
     if (message.source.kind === BROWSER_CONTEXT_KIND
       && message.source.form === 'snapshot') {
       agent.inbox.remove(message.id)
     }
   }
-  agent.inject(createBrowserSnapshotMessage(snapshot))
+  agent.inject(createBrowserSnapshotMessage(pending.snapshot, pending.preamble))
 }
 
 /** Deliver followed-page snapshots to live or not-yet-materialized Agents. */
 export class BrowserContextInjector {
-  private readonly pending = new Map<string, string>()
+  private readonly pending = new Map<string, PendingBrowserSnapshot>()
 
   constructor(
     private readonly agents: Pick<AgentRegistry, 'get'>,
@@ -71,11 +81,14 @@ export class BrowserContextInjector {
   }
 
   /** Inject now when possible; otherwise retain the newest snapshot per session. */
-  inject(sessionId: string, snapshot: string): 'injected' | 'queued' {
+  inject(sessionId: string, snapshot: string, preamble?: string): 'injected' | 'queued' {
+    const pending: PendingBrowserSnapshot = preamble === undefined || preamble.trim() === ''
+      ? { snapshot }
+      : { snapshot, preamble: preamble.trim() }
     const agent = this.agents.get(sessionId as Parameters<AgentRegistry['get']>[0])
     if (agent !== undefined) {
       this.pending.delete(sessionId)
-      injectLatestSnapshot(agent, snapshot)
+      injectLatestSnapshot(agent, pending)
       return 'injected'
     }
 
@@ -86,16 +99,16 @@ export class BrowserContextInjector {
       if (oldest === undefined) break
       this.pending.delete(oldest)
     }
-    this.pending.set(sessionId, snapshot)
+    this.pending.set(sessionId, pending)
     return 'queued'
   }
 
   /** Flush one provisional session at the supported Agent startup boundary. */
   activate(agent: Agent): boolean {
     const sessionId = String(agent.id)
-    const snapshot = this.pending.get(sessionId)
-    if (snapshot === undefined) return false
-    injectLatestSnapshot(agent, snapshot)
+    const pending = this.pending.get(sessionId)
+    if (pending === undefined) return false
+    injectLatestSnapshot(agent, pending)
     this.pending.delete(sessionId)
     return true
   }

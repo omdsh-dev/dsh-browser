@@ -64,6 +64,7 @@ import {
   type ToolAnswer,
   type ToolCall,
 } from './tools.ts'
+import { browserReadPreamble, readableBrowserTabs } from './browser-pages.ts'
 import { createDebuggerBroker } from './debugger-broker.ts'
 import {
   isApprovalDecision,
@@ -1296,6 +1297,95 @@ async function refreshFollowedPage(sessionId: string, tabId: number): Promise<vo
   }
 }
 
+/** Answer the DSH composer `@` menu with the pages this browser can read. */
+async function answerComposerBrowserPages(id: string): Promise<void> {
+  try {
+    const tabs = await listReadableBrowserTabs()
+    bridge?.send({ t: 'browser.pages.result', id, ok: true, tabs })
+  } catch (error: unknown) {
+    bridge?.send({
+      t: 'browser.pages.result',
+      id,
+      ok: false,
+      error: { code: 'action-failed', message: error instanceof Error ? error.message : String(error) },
+    })
+  }
+}
+
+/** Read the page the composer named and seed it into that session's next step. */
+async function answerComposerBrowserRead(frame: { id: string; sessionId: string; tabId: number }): Promise<void> {
+  try {
+    await readNamedBrowserPage(frame.sessionId, frame.tabId)
+    bridge?.send({ t: 'browser.read.result', id: frame.id, ok: true })
+  } catch (error: unknown) {
+    bridge?.send({
+      t: 'browser.read.result',
+      id: frame.id,
+      ok: false,
+      error: { code: 'action-failed', message: error instanceof Error ? error.message : String(error) },
+    })
+  }
+}
+
+async function listReadableBrowserTabs(): Promise<AffinityTab[]> {
+  const affinity = tabAffinity.snapshot()
+  const tabs = await chrome.tabs.query({})
+  const summarized = tabs.flatMap((tab) => {
+    const summary = summarizeTab(tab)
+    return summary === null ? [] : [summary]
+  })
+  return readableBrowserTabs(summarized, {
+    ...(affinity.controlled === null ? {} : { controlledTabId: affinity.controlled.tabId }),
+    ...(affinity.active === null ? {} : { activeTabId: affinity.active.tabId }),
+  })
+}
+
+/**
+ * Snapshot the tab the user named with `@` and seed it into the next Agent step.
+ *
+ * This read is an explicit user request, so it targets the chosen tab even
+ * when that tab is not the currently controlled page. Approval and page-sharing
+ * settings still apply.
+ */
+async function readNamedBrowserPage(sessionId: string, tabId: number): Promise<void> {
+  if (bridge === null || bridge.state !== 'connected') {
+    throw new Error('Connect to dsh before reading a browser page.')
+  }
+  const tab = await chrome.tabs.get(tabId)
+  const summary = summarizeTab(tab)
+  if (summary === null || !readableBrowserTabs([summary]).length) {
+    throw new Error('That tab cannot be read.')
+  }
+  const unrestrictedAccess = unrestrictedAccessEnabled()
+  const budget = caps === null
+    ? undefined
+    : { maxItems: caps.maxInteractiveItems, maxChars: caps.snapshotMaxChars }
+  const controller = new AbortController()
+  const answer = await dispatchToolCall(
+    { id: crypto.randomUUID(), name: 'browser_snapshot', args: {} },
+    unrestrictedAccess ? 'auto' : settings.sharePageContent,
+    budget,
+    (prompt) => authorizeToolCall(prompt, controller.signal, summary.windowId, sessionId, unrestrictedAccess),
+    controller.signal,
+    tab,
+    () => true,
+    { unrestrictedAccess },
+  )
+  if (!answer.ok) throw new Error(answer.error?.message ?? 'The browser page could not be read.')
+  if (typeof answer.result !== 'object' || answer.result === null) {
+    throw new Error('The browser page could not be read.')
+  }
+  const snapshot = (answer.result as { text?: unknown }).text
+  if (typeof snapshot !== 'string' || snapshot.trim() === '') {
+    throw new Error('The browser page returned no readable content.')
+  }
+  await gatewayRpc(BRIDGE_INJECT_BROWSER_SNAPSHOT_METHOD, {
+    sessionId,
+    snapshot,
+    context: browserReadPreamble(summary),
+  })
+}
+
 async function refreshSessionSnapshot(sessionId: string): Promise<void> {
   await affinityReady
   const target = await resolveToolTab(sessionId)
@@ -1833,6 +1923,8 @@ async function startBridge(explicit = false): Promise<void> {
         else if (frame.t === 'tool.call') routeToolCall(frame)
         else if (frame.t === 'tool.cancel') cancelToolCall(frame.id)
         else if (frame.t === 'respond.result') interactionResponses.route(frame)
+        else if (frame.t === 'browser.pages') void answerComposerBrowserPages(frame.id)
+        else if (frame.t === 'browser.read') void answerComposerBrowserRead(frame)
         // rpc.result is settled by the rpc facade (wrapped below).
       },
       onHelloOk: (negotiated) => {

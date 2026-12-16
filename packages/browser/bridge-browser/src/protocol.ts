@@ -44,6 +44,12 @@ export const BRIDGE_INJECT_BROWSER_SNAPSHOT_METHOD = 'bridge.injectBrowserSnapsh
 /** Internal RPC used by the panel to permanently delete one session's durable storage. */
 export const BRIDGE_SESSION_PURGE_METHOD = 'bridge.session.purge'
 
+/** Local Web route the DSH composer uses to list pages the connected extension can read. */
+export const BRIDGE_BROWSER_PAGES_PATH = '/ext/browser-pages'
+
+/** Local Web route the DSH composer uses to read one page the user named with `@`. */
+export const BRIDGE_BROWSER_READ_PATH = '/ext/browser-read'
+
 /** Seconds a fresh socket may take to present `hello` before it is closed. */
 export const HELLO_TIMEOUT_MS = 5_000
 
@@ -133,6 +139,12 @@ export type ClientFrame =
   | { t: 'tool.result'; id: string; ok: false; error: ToolError }
   /** Liveness reply. */
   | { t: 'pong' }
+  /** Answer to a composer request for readable browser pages. */
+  | { t: 'browser.pages.result'; id: string; ok: true; tabs: unknown }
+  | { t: 'browser.pages.result'; id: string; ok: false; error: { code: string; message: string } }
+  /** Answer to a composer request to read one named browser page. */
+  | { t: 'browser.read.result'; id: string; ok: true }
+  | { t: 'browser.read.result'; id: string; ok: false; error: { code: string; message: string } }
 
 /** Frames sent by the bridge plugin to the extension. */
 export type ServerFrame =
@@ -152,6 +164,10 @@ export type ServerFrame =
   | { t: 'tool.cancel'; id: string }
   /** Liveness probe. */
   | { t: 'ping' }
+  /** Ask the connected extension which pages the composer `@` menu may offer. */
+  | { t: 'browser.pages'; id: string }
+  /** Ask the connected extension to read one page the user named in the composer. */
+  | { t: 'browser.read'; id: string; sessionId: string; tabId: number }
   /** Fatal connection error; the client should re-authenticate. */
   | { t: 'error'; code: string; message: string }
 
@@ -174,6 +190,8 @@ export function isServerFrame(frame: BridgeFrame): frame is ServerFrame {
     || frame.t === 'tool.cancel'
     || frame.t === 'ping'
     || frame.t === 'error'
+    || frame.t === 'browser.pages'
+    || frame.t === 'browser.read'
 }
 
 /**
@@ -215,6 +233,30 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
         : undefined
     case 'pong':
       return { t: 'pong' }
+    case 'browser.pages':
+      return typeof frame.id === 'string' && frame.id !== ''
+        ? { t: 'browser.pages', id: frame.id }
+        : undefined
+    case 'browser.read':
+      return typeof frame.id === 'string' && frame.id !== ''
+        && typeof frame.sessionId === 'string' && frame.sessionId.trim() !== ''
+        && typeof frame.tabId === 'number' && Number.isSafeInteger(frame.tabId) && frame.tabId >= 0
+        ? { t: 'browser.read', id: frame.id, sessionId: frame.sessionId, tabId: frame.tabId }
+        : undefined
+    case 'browser.pages.result':
+      if (typeof frame.id !== 'string') return undefined
+      if (frame.ok === true && 'tabs' in frame) {
+        return { t: 'browser.pages.result', id: frame.id, ok: true, tabs: frame.tabs }
+      }
+      return isWireError(frame.error)
+        ? { t: 'browser.pages.result', id: frame.id, ok: false, error: frame.error }
+        : undefined
+    case 'browser.read.result':
+      if (typeof frame.id !== 'string') return undefined
+      if (frame.ok === true) return { t: 'browser.read.result', id: frame.id, ok: true }
+      return isWireError(frame.error)
+        ? { t: 'browser.read.result', id: frame.id, ok: false, error: frame.error }
+        : undefined
     case 'hello.ok':
       return isCaps(frame.caps)
         ? { t: 'hello.ok', caps: frame.caps }
