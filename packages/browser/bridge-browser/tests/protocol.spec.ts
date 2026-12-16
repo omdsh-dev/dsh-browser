@@ -59,6 +59,13 @@ describe('parseBridgeFrame', () => {
       .toEqual({ t: 'tool.call', id: '4', name: 'browser_click', args: { index: 1 }, expiresAt: 123, sessionId: 'session-1' })
     expect(parseBridgeFrame(JSON.stringify({ t: 'tool.cancel', id: '4' })))
       .toEqual({ t: 'tool.cancel', id: '4' })
+    expect(parseBridgeFrame(JSON.stringify({ t: 'browser.pages', id: 'pages-1' })))
+      .toEqual({ t: 'browser.pages', id: 'pages-1' })
+    expect(parseBridgeFrame(JSON.stringify({ t: 'browser.read', id: 'read-1', sessionId: 'session-1', tabId: 7 })))
+      .toEqual({ t: 'browser.read', id: 'read-1', sessionId: 'session-1', tabId: 7 })
+    expect(parseBridgeFrame(JSON.stringify({
+      t: 'browser.pages.result', id: 'pages-1', ok: true, tabs: [{ tabId: 7 }],
+    }))).toEqual({ t: 'browser.pages.result', id: 'pages-1', ok: true, tabs: [{ tabId: 7 }] })
   })
 
   it('parses rpc.result success and error forms', () => {

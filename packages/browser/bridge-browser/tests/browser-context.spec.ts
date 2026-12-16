@@ -31,6 +31,16 @@ describe('browser page context', () => {
     expect(message.content[0].text).toContain('do not take an immediate duplicate snapshot')
   })
 
+  it('uses the caller preamble when the user named a page to read', () => {
+    const message = createBrowserSnapshotMessage(
+      'Page: Named',
+      'The user asked to read this browser page: Docs (https://example.com/docs).',
+    )
+    expect(message.content[0].text).toContain('The user asked to read this browser page: Docs')
+    expect(message.content[0].text).toContain('Page: Named')
+    expect(message.content[0].text).not.toContain('chose to follow')
+  })
+
   it('injects immediately when the Agent is live', () => {
     const agent = fakeAgent('session-live')
     const agents = { get: vi.fn(() => agent) } as unknown as Pick<AgentRegistry, 'get'>

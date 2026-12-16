@@ -12,9 +12,11 @@ window.__ModuleLoader__.load({
 
     const BRIDGE_PATH = '/ext/bridge'
     const BRIDGE_CONFIG_PATH = '/ext/bridge-config'
+    const BRIDGE_BROWSER_PAGES_PATH = '/ext/browser-pages'
+    const BRIDGE_BROWSER_READ_PATH = '/ext/browser-read'
     const LOCALE_NS = 'bridge-browser'
     const STYLE_ID = '@yuxianglin/dsh-bridge-browser/BridgeAddressRow'
-    const inject = ['slots', 'locale']
+    const inject = ['slots', 'locale', 'inputTriggers']
 
     const dictionaries = {
       zh: {
@@ -159,6 +161,123 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function browserSectionLabel() {
+      const language = typeof navigator === 'undefined' ? '' : String(navigator.language || '')
+      return language.toLowerCase().startsWith('zh') ? '浏览器页面' : 'Browser pages'
+    }
+
+    function readableTab(value) {
+      if (typeof value !== 'object' || value === null) return null
+      if (!Number.isInteger(value.tabId) || typeof value.title !== 'string' || typeof value.url !== 'string') return null
+      return { tabId: value.tabId, title: value.title, url: value.url }
+    }
+
+    function pageLabel(tab) {
+      const title = tab.title.trim()
+      if (title !== '') return title
+      try { return new URL(tab.url).host || tab.url } catch { return tab.url || ('#' + tab.tabId) }
+    }
+
+    function bridgeHttpUrl(path) {
+      const origin = typeof window === 'undefined' ? '' : window.location.origin
+      return origin === '' || origin === 'null' ? path : origin + path
+    }
+
+    function registerBrowserMentionSource(ctx) {
+      const pickedSessions = new Map()
+      const source = {
+        trigger: '@',
+        name: 'browser-page',
+        order: -20,
+        showGroupTitle: false,
+        async candidates(session, req) {
+          let response
+          try {
+            response = await fetch(bridgeHttpUrl(BRIDGE_BROWSER_PAGES_PATH), {
+              signal: req.signal,
+              cache: 'no-store',
+              credentials: 'same-origin',
+            })
+          } catch {
+            return []
+          }
+          if (!response.ok) return []
+          let body
+          try { body = await response.json() } catch { return [] }
+          if (body?.connected !== true || !Array.isArray(body.tabs)) return []
+          const query = String(req.query || '').trim().toLowerCase()
+          const section = browserSectionLabel()
+          return body.tabs.flatMap((item) => {
+            const tab = readableTab(item)
+            if (tab === null) return []
+            const label = pageLabel(tab)
+            const haystack = (label + '\n' + tab.url).toLowerCase()
+            if (query !== '' && !haystack.includes(query)) return []
+            return [{
+              name: 'browser-' + tab.tabId,
+              label,
+              description: tab.url,
+              section,
+              value: JSON.stringify({
+                tabId: tab.tabId,
+                title: label,
+                url: tab.url,
+                sessionId: session.sessionId,
+              }),
+            }]
+          })
+        },
+        onPick(pick) {
+          const value = typeof pick.candidate.value === 'string' ? pick.candidate.value : ''
+          if (value === '') return undefined
+          pickedSessions.set(value, pick.session.sessionId)
+          let page
+          try { page = JSON.parse(value) } catch { return undefined }
+          const label = typeof page?.title === 'string' && page.title !== '' ? page.title : pick.candidate.label
+          return {
+            insert: {
+              source: 'browser-page',
+              ref: value,
+              label: label || 'Browser page',
+              clipboardText: 'Read the browser page “' + (label || 'Browser page') + '”.',
+            },
+          }
+        },
+        codec: {
+          clipboardText(ref) {
+            try {
+              const page = JSON.parse(ref)
+              return 'Read the browser page “' + (page.title || 'Browser page') + '”.'
+            } catch {
+              return ref
+            }
+          },
+          async serialize(ref, signal) {
+            const page = JSON.parse(ref)
+            const sessionId = typeof page?.sessionId === 'string' && page.sessionId !== ''
+              ? page.sessionId
+              : pickedSessions.get(ref)
+            if (typeof sessionId !== 'string' || sessionId === '') {
+              throw new Error('The browser page mention lost its session.')
+            }
+            const response = await fetch(bridgeHttpUrl(BRIDGE_BROWSER_READ_PATH), {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ sessionId, tabId: page.tabId }),
+              signal,
+            })
+            const body = await response.json().catch(() => ({}))
+            if (!response.ok || body?.ok !== true) {
+              throw new Error(typeof body?.error === 'string' ? body.error : 'Could not read that browser page.')
+            }
+            return 'Read the browser page “' + (page.title || 'Browser page') + '” (' + (page.url || '') + ').'
+          },
+        },
+      }
+      ctx.effect(() => ctx.inputTriggers.registerSource(source), 'bridge-browser: composer @ browser pages')
+    }
+
     function apply(ctx) {
       ctx.effect(() => installStyle(), 'bridge-browser: settings row styles')
       ctx.effect(
@@ -171,6 +290,7 @@ window.__ModuleLoader__.load({
         order: 100,
         locale: LOCALE_NS,
       }, BridgeAddressRow))
+      registerBrowserMentionSource(ctx)
     }
 
     module.exports.apply = apply

@@ -32,6 +32,7 @@ import {
   type BridgeFrame,
   type BridgeCaps,
   type ClientFrame,
+  type ServerFrame,
   type ToolErrorCode,
 } from './protocol.ts'
 import { SessionPurgeError } from './session-purge.ts'
@@ -99,7 +100,7 @@ export interface BridgeServerDeps {
    */
   onCapsChange?: (clientCaps: BridgeCaps | undefined) => void
   /** Seed a followed-page snapshot into a live or deferred Agent session. */
-  injectBrowserSnapshot: (sessionId: string, snapshot: string) => void | Promise<void>
+  injectBrowserSnapshot: (sessionId: string, snapshot: string, context?: string) => void | Promise<void>
   /**
    * Permanently delete one session's durable storage. Callers archive the
    * session through the gateway first; this only removes files.
@@ -167,6 +168,11 @@ export class BridgeServer {
   private readonly wss = new WebSocketServer({ noServer: true })
   private current: ReadyConnection | null = null
   private readonly pendingTools = new Map<string, PendingTool>()
+  private readonly pendingBrowser = new Map<string, {
+    resolve: (value: unknown) => void
+    reject: (error: BridgeToolError) => void
+    timer: NodeJS.Timeout
+  }>()
   private readonly orderedSessionRpcs = new Map<string, Promise<void>>()
   private closed = false
 
@@ -285,6 +291,69 @@ export class BridgeServer {
   /** @returns whether an authenticated extension is currently connected. */
   hasConnection(): boolean {
     return this.current !== null
+  }
+
+  /** List pages the connected extension can offer in the composer `@` menu. */
+  requestBrowserPages(signal: AbortSignal, timeoutMs = 8_000): Promise<unknown> {
+    return this.requestBrowser({ t: 'browser.pages', id: randomUUID() }, signal, timeoutMs)
+  }
+
+  /** Read one page the user named with `@` and wait until the extension has seeded it. */
+  requestBrowserRead(sessionId: string, tabId: number, signal: AbortSignal, timeoutMs = this.deps.toolTimeoutMs): Promise<void> {
+    return this.requestBrowser(
+      { t: 'browser.read', id: randomUUID(), sessionId, tabId },
+      signal,
+      timeoutMs,
+    ).then(() => undefined)
+  }
+
+  private requestBrowser(
+    frame: Extract<ServerFrame, { t: 'browser.pages' | 'browser.read' }>,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    const conn = this.current
+    if (conn === null) {
+      return Promise.reject(new BridgeToolError('bridge-closed', 'no browser extension is connected to the bridge'))
+    }
+    if (signal.aborted) {
+      return Promise.reject(new BridgeToolError('bridge-closed', 'browser request cancelled before dispatch'))
+    }
+    return new Promise((resolve, reject) => {
+      const settle = (error: BridgeToolError): void => {
+        clearTimeout(timer)
+        this.pendingBrowser.delete(frame.id)
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+      const onAbort = (): void => {
+        settle(new BridgeToolError('bridge-closed', 'browser request cancelled before the extension answered'))
+      }
+      const timer = setTimeout(() => {
+        settle(new BridgeToolError('timeout', `browser request timed out after ${timeoutMs}ms`))
+      }, timeoutMs)
+      signal.addEventListener('abort', onAbort, { once: true })
+      this.pendingBrowser.set(frame.id, {
+        resolve: (value) => {
+          clearTimeout(timer)
+          this.pendingBrowser.delete(frame.id)
+          signal.removeEventListener('abort', onAbort)
+          resolve(value)
+        },
+        reject: settle,
+        timer,
+      })
+      conn.ws.send(JSON.stringify(frame), (error) => {
+        if (error != null) settle(new BridgeToolError('bridge-closed', `bridge socket failed before delivery: ${error.message}`))
+      })
+    })
+  }
+
+  private settleBrowser(frame: Extract<ClientFrame, { t: 'browser.pages.result' | 'browser.read.result' }>): void {
+    const pending = this.pendingBrowser.get(frame.id)
+    if (pending === undefined) return
+    if (frame.ok) pending.resolve(frame.t === 'browser.pages.result' ? frame.tabs : undefined)
+    else pending.reject(new BridgeToolError('action-failed', frame.error.message || 'browser request failed'))
   }
 
   /**
@@ -415,6 +484,10 @@ export class BridgeServer {
       case 'tool.result':
         this.settleTool(frame)
         break
+      case 'browser.pages.result':
+      case 'browser.read.result':
+        this.settleBrowser(frame)
+        break
       case 'pong':
         if (this.current !== null) this.current.lastPongAt = Date.now()
         break
@@ -426,6 +499,8 @@ export class BridgeServer {
       case 'tool.call':
       case 'tool.cancel':
       case 'ping':
+      case 'browser.pages':
+      case 'browser.read':
       case 'error':
         // Protocol violations and unsolicited server-side shapes are ignored;
         // the extension is the only sender on this channel.
@@ -478,7 +553,11 @@ export class BridgeServer {
         return
       }
       try {
-        await this.deps.injectBrowserSnapshot(payload.sessionId, payload.snapshot)
+        if (payload.context === undefined) {
+          await this.deps.injectBrowserSnapshot(payload.sessionId, payload.snapshot)
+        } else {
+          await this.deps.injectBrowserSnapshot(payload.sessionId, payload.snapshot, payload.context)
+        }
         sendFrame(conn.ws, { t: 'rpc.result', id: frame.id, ok: true, result: { accepted: true } })
       } catch (error: unknown) {
         sendFrame(conn.ws, {
@@ -566,15 +645,22 @@ export class BridgeServer {
       this.pendingTools.delete(id)
       pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
     }
+    for (const [id, pending] of this.pendingBrowser) {
+      clearTimeout(pending.timer)
+      this.pendingBrowser.delete(id)
+      pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
+    }
   }
 }
 
-function browserSnapshotPayload(payload: unknown): { sessionId: string; snapshot: string } | undefined {
+function browserSnapshotPayload(payload: unknown): { sessionId: string; snapshot: string; context?: string } | undefined {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
-  const { sessionId, snapshot } = payload as Record<string, unknown>
+  const { sessionId, snapshot, context } = payload as Record<string, unknown>
   if (typeof sessionId !== 'string' || sessionId.trim() === '') return undefined
   if (typeof snapshot !== 'string' || snapshot.trim() === '') return undefined
-  return { sessionId, snapshot }
+  if (context === undefined) return { sessionId, snapshot }
+  if (typeof context !== 'string' || context.trim() === '' || context.length > 800) return undefined
+  return { sessionId, snapshot, context: context.trim() }
 }
 
 function purgeSessionPayload(payload: unknown): string | undefined {
