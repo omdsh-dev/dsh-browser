@@ -562,10 +562,10 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
       cancelDevToolsCalls()
       await devTools.revoke()
     } else if (updated.allowDevTools) {
+      // The switch offers the tools. Attaching now would enable Runtime on the
+      // page before any call, so the debugger waits for the first call.
       devTools.resume()
-      await prewarmDevTools()
     } else {
-      // Still off: nothing to prewarm, and no consent was granted.
       devTools.resume()
     }
     broadcastDevToolsState()
@@ -1693,21 +1693,6 @@ function cancelDevToolsCalls(tabId?: number): void {
       call.controller.abort()
     }
   }
-}
-
-/**
- * Attach the debugger to the controlled tab as soon as the user enables the
- * allowance, so network capture sees traffic from the start instead of only
- * after the first devtools call.
- */
-async function prewarmDevTools(): Promise<void> {
-  await affinityReady
-  const target = await resolveToolTab()
-  if ('ok' in target || target.id === undefined) return
-  await devTools.prewarm(target.id).catch(() => {
-    // Attach is lazy by design: a tab that cannot be debugged right now only
-    // surfaces an error when a devtools call actually needs it.
-  })
 }
 
 function approvalFailureMessage(prompt: ApprovalPrompt, authorization: Exclude<ApprovalAuthorization, 'approved'>): string {
