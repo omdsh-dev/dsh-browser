@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BridgeClient, type BridgeState } from '../src/background/bridge.ts'
+import { BridgeClient, BRIDGE_LIVENESS_TIMEOUT_MS, type BridgeState } from '../src/background/bridge.ts'
 
 class FakeWebSocket extends EventTarget {
   static readonly CONNECTING = 0
@@ -104,6 +104,41 @@ describe('BridgeClient connection probe', () => {
 
     expect(states.at(-1)).toBe('stopped')
     expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
+  it('reconnects when an open socket stops receiving bridge frames', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    const states: BridgeState[] = []
+    const client = new BridgeClient({
+      onStateChange: (state) => { states.push(state) },
+      onFrame: () => {},
+      onHelloOk: () => {},
+    }, async () => true)
+
+    client.start('ws://127.0.0.1:3080/ext/bridge', '')
+    await vi.advanceTimersByTimeAsync(0)
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await vi.advanceTimersByTimeAsync(0)
+    socket.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 },
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states.at(-1)).toBe('connected')
+
+    socket.receive({ t: 'ping' })
+    await vi.advanceTimersByTimeAsync(BRIDGE_LIVENESS_TIMEOUT_MS - 1)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(socket.readyState).toBe(FakeWebSocket.OPEN)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(socket.readyState).toBe(FakeWebSocket.CLOSED)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(1)
+    expect(states).toContain('reconnecting')
+    client.stop()
   })
 
   it('stops reconnecting after its user-owned lease disappears', async () => {
