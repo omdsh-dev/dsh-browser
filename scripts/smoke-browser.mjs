@@ -299,7 +299,10 @@ try {
   const settings = async value => settingsDone(await panel.evaluate(value => sendSettings(value), value))
   await settingsDone(await openPanel())
   await waitFor(() => panel.evaluate(() => messages.some(message => message.type === 'status' && message.state === 'connected')), 'extension connection')
-  await waitFor(async () => (await (await fetch(probe, { headers })).json()).includes('browser_console_eval'), 'developer tools registration')
+  const registeredTools = async () => (await (await fetch(probe, { headers })).json())
+  // 默认关闭时扩展不声明开发者工具，宿主也不应注册这一组。
+  assert.equal((await registeredTools()).includes('browser_console_eval'), false)
+  results.push('developer tools stay unregistered while the setting is off')
   await page.bringToFront()
   const tabId = await panel.evaluate(async origin => (await chrome.tabs.query({ url: `${origin}/*` }))[0].id, origin)
   await settings({ unrestrictedBrowserAccess: true })
@@ -317,31 +320,26 @@ try {
   assert.match(succeed(await tool('browser_type', { selector: '#text', text: 'Y', trusted: true })), /PRIVATE_ask/)
   results.push('trusted input obeys off, ask, and automatic page sharing')
 
-  const approve = async (pending, decision, duringApproval) => {
-    const request = await waitFor(() => panel.evaluate(() => messages.find(message => message.type === 'approval.request')?.request), 'developer-tools approval')
-    assert.equal(request.devTools, true)
-    if (duringApproval) await duringApproval()
-    await panel.evaluate(({ id, decision }) => {
-      messages = messages.filter(message => message.type !== 'approval.request')
-      panelPort.postMessage({ type: 'approval.response', id, decision })
-    }, { id: request.id, decision })
-    return pending
-  }
-  const navigation = await approve(tool('browser_console_eval', { expression: 'window.executed++' }), 'allow-once', () => page.goto(`${origin}/next`))
-  assert.equal(navigation.isError, true, JSON.stringify(navigation))
-  assert.equal(await page.evaluate(() => window.executed), 0)
-  results.push('navigation invalidates pending developer-tools approval')
-
-  succeed(await approve(tool('browser_console_eval', { expression: 'window.executed++' }), 'trust-session'))
+  // 打开开关后宿主才注册开发者工具；调用由该设置授权，不再逐次审批。
+  await settings({ allowDevTools: true })
+  await waitFor(() => panel.evaluate(() => messages.some(message => message.type === 'status' && message.state === 'connected')), 'extension reconnection')
+  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
+  succeed(await tool('browser_console_eval', { expression: 'window.executed++' }))
   succeed(await tool('browser_console_eval', { expression: 'window.executed++' }))
   await panel.evaluate(() => panelPort.disconnect())
   await settingsDone(await openPanel())
-  const renewal = await approve(tool('browser_console_eval', { expression: 'window.executed++' }), 'allow-once')
-  succeed(renewal)
+  await waitFor(() => panel.evaluate(() => messages.some(message => message.type === 'status' && message.state === 'connected')), 'extension reconnection')
+  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
+  succeed(await tool('browser_console_eval', { expression: 'window.executed++' }))
   assert.equal(await page.evaluate(() => window.executed), 3)
-  results.push('closing the last panel expires developer-tools session trust')
+  results.push('developer tools run after the setting turns on')
+
+  await settings({ allowDevTools: false })
+  await waitFor(async () => !(await registeredTools()).includes('browser_console_eval'), 'developer tools withdrawal')
+  results.push('turning the setting off withdraws developer tools')
 
   await settings({ unrestrictedBrowserAccess: true, allowDevTools: true })
+  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
   for (const selector of ['#disabled', '#inherited']) {
     assert.equal((await tool('browser_click', { selector })).isError, true)
   }

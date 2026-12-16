@@ -62,11 +62,19 @@ export class BridgeClient {
     /**
      * Capabilities this build can serve beyond the text snapshot contract.
      * Advertised on every `hello`: the host registers the developer-tools group
-     * only for an extension that claims it, and the user's own setting still
-     * gates every call.
+     * only while the extension claims it. The claim follows Allow developer tools,
+     * so turning that setting off withdraws the group from the model.
      */
-    private readonly capabilities: Pick<BridgeCaps, 'devTools'> = {},
+    private capabilities: Pick<BridgeCaps, 'devTools'> = {},
   ) {}
+
+  /**
+   * Replace the capabilities advertised by the next `hello`.
+   * The caller reconnects so the host sees the new claim.
+   */
+  setCapabilities(capabilities: Pick<BridgeCaps, 'devTools'>): void {
+    this.capabilities = capabilities
+  }
 
   /** Current coarse state (mirrors the last emitted sink value). */
   state: BridgeState = 'stopped'
