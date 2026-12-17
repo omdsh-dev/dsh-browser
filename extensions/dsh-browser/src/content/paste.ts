@@ -37,3 +37,23 @@ export function dispatchPaste(target: Element, payload: PastePayload): boolean {
   target.dispatchEvent(event)
   return event.defaultPrevented
 }
+
+/**
+ * Page-world paste. Must stay self-contained: the background injects this
+ * function into the page, and page paste handlers cannot read a clipboard
+ * payload constructed in the content-script world.
+ *
+ * @returns whether the page called `preventDefault`.
+ */
+export function dispatchPageWorldPaste(token: string, text: string): boolean {
+  const safe = token.replace(/[^a-zA-Z0-9]/g, '')
+  if (safe === '' || text === '') return false
+  const target = document.querySelector(`[data-dsh-paste="${safe}"]`)
+  if (!(target instanceof HTMLElement)) return false
+  target.focus()
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', text)
+  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })
+  target.dispatchEvent(event)
+  return event.defaultPrevented
+}

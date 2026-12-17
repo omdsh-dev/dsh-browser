@@ -33,6 +33,7 @@ import { BrowserContextInjector } from './browser-context.ts'
 import { createBrowserToolCall, registerBrowserTools } from './tools.ts'
 import { registerScreenshotTool } from './screenshot-tools.ts'
 import { registerBrowserDevTools } from './devtools-tools.ts'
+import { registerBrowserFeishuTools } from './feishu-tools.ts'
 import {
   BEACON_PORTS,
   BRIDGE_CONFIG_PATH,
@@ -255,7 +256,7 @@ async function mountBridge(
     },
     injectBrowserSnapshot: (sessionId, snapshot) => { browserContext.inject(sessionId, snapshot) },
     purgeSession,
-    onCapsChange: () => { syncDevToolsTools() },
+    onCapsChange: () => { syncDevToolsTools(); syncFeishuTools() },
   })
 
   // 异步 disposer：HMR/卸载时先等桥完全关闭（socket/泵/acceptor 静默）再继续。
@@ -306,6 +307,29 @@ async function mountBridge(
   // group missing until the next reconnect.
   syncDevToolsTools()
 
+  // Feishu tools stay unregistered until the connected extension advertises
+  // the group. The extension advertises it only while Allow Feishu tools is on.
+  let feishuDisposers: Map<string, () => void> | undefined
+  const syncFeishuTools = (): void => {
+    const supported = server.feishuSupported()
+    if (supported === (feishuDisposers !== undefined)) return
+    if (!supported) {
+      for (const dispose of feishuDisposers?.values() ?? []) dispose()
+      feishuDisposers = undefined
+      ctx.logger.info('browser bridge: extension without Feishu tools; Feishu tool unregistered')
+      return
+    }
+    feishuDisposers = registerBrowserFeishuTools(ctx, devToolsCall, {
+      toolTimeoutMs: resolved.toolTimeoutMs,
+    })
+    ctx.logger.info('browser bridge: Feishu tool registered for the connected extension')
+  }
+  ctx.effect(() => () => {
+    for (const dispose of feishuDisposers?.values() ?? []) dispose()
+    feishuDisposers = undefined
+  }, 'bridge-browser: feishu tools')
+  syncFeishuTools()
+
   // Optional system-prompt contribution: a one-line hint only — the model is
   // told to fetch snapshots on demand instead of hoarding page text.
   const systemPrompt = ctx.get('systemPrompt')
@@ -319,6 +343,9 @@ async function mountBridge(
         + 'When visual appearance matters, call browser_screenshot to capture the controlled tab viewport as an image. '
         + 'Use browser_snapshot { query } to locate controls by text or selector; browser_click targets elements by index or selector, '
         + 'browser_press sends chords and held keys, and browser_clipboard pastes rich content into editors.'
+        + (feishuDisposers === undefined
+          ? ''
+          : ' browser_feishu reads and edits the open Feishu/Lark document and its tables.')
         + (devToolsDisposers === undefined
           ? ''
           : ' The browser_devtools_* and browser_console_* tools are available for element/CSS inspection, page-context JavaScript, and network '

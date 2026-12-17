@@ -1045,6 +1045,7 @@ export function App(): React.JSX.Element {
         sharePageContent: raw?.sharePageContent ?? 'auto',
         unrestrictedBrowserAccess: raw?.unrestrictedBrowserAccess ?? false,
         allowDevTools: raw?.allowDevTools ?? false,
+        allowFeishuTools: raw?.allowFeishuTools ?? false,
         trustedActionOrigins: raw?.trustedActionOrigins ?? [],
         approvalNotifications: raw?.approvalNotifications ?? true,
         autoResumeSession: raw?.autoResumeSession ?? true,
@@ -2818,6 +2819,21 @@ export function App(): React.JSX.Element {
               </button>
             )}
           </div>
+          <label className="setting-toggle">
+            <span className="setting-toggle-copy">
+              <strong>{copy.settings.allowFeishuTools}</strong>
+              <small>{copy.settings.allowFeishuToolsHelp}</small>
+            </span>
+            <input
+              className="setting-toggle-input"
+              type="checkbox"
+              checked={settings?.allowFeishuTools ?? false}
+              onChange={(event) => setSettings((current) => current === null
+                ? current
+                : { ...current, allowFeishuTools: event.target.checked })}
+            />
+            <span className="setting-toggle-control" aria-hidden="true"><span /></span>
+          </label>
           <label className="setting-toggle">
             <span className="setting-toggle-copy">
               <strong>{copy.settings.approvalNotifications}</strong>

@@ -109,6 +109,10 @@ Each `respond` carries a globally unique transport id as well as the host intera
 
 Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
 
+### Feishu tools (opt-in)
+
+`browser_feishu` is registered only while the connected extension advertises the `feishu` capability. The extension advertises that tool only while **Allow Feishu tools** is on. While the switch is off, the model is not offered this tool, and a leftover call is refused. Turning the switch on reconnects so the host can register it. `action=read` and `action=write` cover the document. Table actions are `read_table`, `set_cell`, `insert_row`, `insert_column`, `delete_row`, and `delete_column`.
+
 ### Developer tools (high privilege)
 
 This group is registered only while the connected extension advertises the `devTools` capability, which the Chrome/Edge build does and the Firefox build does not. The group is (un)registered as connections come and go: a new authenticated connection advertises its capability, and when the last connection drops the host is notified so the group is unregistered again. Each call requires consent through **Allow developer tools** in Settings, a current side-panel session grant, or a per-call approval (allow once / trust this session / deny). Session trust expires when the last panel closes or the worker restarts. The blanket browser-control switch and the persistent origin allowlist do not cover this group.

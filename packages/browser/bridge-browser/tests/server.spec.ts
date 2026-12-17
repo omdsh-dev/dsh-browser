@@ -142,6 +142,27 @@ describe('BridgeServer', () => {
     expect(h.bridge.devToolsSupported()).toBe(false)
   })
 
+  it('reports negotiated Feishu support from the live hello', async () => {
+    const h = await startBridge()
+    harnesses.push(h)
+    expect(h.bridge.feishuSupported()).toBe(false)
+
+    const ws = new WebSocket(h.url, { headers: { origin: EXT_ORIGIN } })
+    const frames: BridgeFrame[] = []
+    ws.on('message', (data) => { frames.push(JSON.parse(String(data)) as BridgeFrame) })
+    await waitFor(() => ws.readyState === WebSocket.OPEN)
+    send(ws, { t: 'hello', token: TOKEN, caps: { ...CAPS, feishu: { version: 1 } } })
+    await waitFor(() => frames.some((frame) => frame.t === 'hello.ok'))
+    expect(h.bridge.feishuSupported()).toBe(true)
+
+    const legacy = new WebSocket(h.url, { headers: { origin: EXT_ORIGIN } })
+    await waitFor(() => legacy.readyState === WebSocket.OPEN)
+    send(legacy, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => h.bridge.feishuSupported() === false)
+    ws.close()
+    legacy.close()
+  })
+
   it('authenticates a valid hello and acknowledges caps', async () => {
     const h = await startBridge()
     harnesses.push(h)

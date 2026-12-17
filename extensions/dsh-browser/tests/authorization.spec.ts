@@ -93,6 +93,43 @@ describe('approvalPromptForCall', () => {
     expect(approvalPromptForCall(call('browser_wait'), 'auto', FRAMES, 'zh')).toBeUndefined()
   })
 
+  it('treats Feishu Markdown read as a page read and write as an action', () => {
+    expect(approvalPromptForCall(call('browser_feishu', { action: 'read' }), 'ask', FRAMES, 'zh')).toMatchObject({
+      kind: 'read',
+      action: 'browser_feishu',
+      summary: '将飞书文档读取为 Markdown',
+      canTrust: false,
+    })
+    expect(approvalPromptForCall(call('browser_feishu', { action: 'read' }), 'auto', FRAMES, 'zh')).toBeUndefined()
+
+    const write = approvalPromptForCall(call('browser_feishu', {
+      action: 'write',
+      markdown: 'hello world',
+    }), 'auto', FRAMES, 'zh')
+    expect(write).toMatchObject({
+      kind: 'action',
+      origins: ['https://app.example'],
+      canTrust: true,
+      summary: '向飞书文档粘贴 11 个字符的 Markdown',
+    })
+    expect(write?.summary).not.toContain('hello')
+  })
+
+  it('treats Feishu table read as a page read and edits as an action', () => {
+    expect(approvalPromptForCall(call('browser_feishu', { action: 'read_table' }), 'ask', FRAMES, 'zh')).toMatchObject({
+      kind: 'read',
+      action: 'browser_feishu',
+      summary: '读取飞书表格',
+      canTrust: false,
+    })
+    expect(approvalPromptForCall(call('browser_feishu', { action: 'read_table' }), 'auto', FRAMES, 'zh')).toBeUndefined()
+    expect(approvalPromptForCall(call('browser_feishu', { action: 'set_cell' }), 'auto', FRAMES, 'zh')).toMatchObject({
+      kind: 'action',
+      canTrust: true,
+      summary: '修改飞书表格（set_cell）',
+    })
+  })
+
   it('renders approval summaries in English for non-Chinese browsers', () => {
     expect(approvalPromptForCall(call('browser_type', {
       index: 3,

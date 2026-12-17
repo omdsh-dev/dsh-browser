@@ -99,6 +99,8 @@ export interface PanelCopy {
     unrestrictedBrowserAccessHelp: string
     allowDevTools: string
     allowDevToolsHelp: string
+    allowFeishuTools: string
+    allowFeishuToolsHelp: string
     devToolsUnsupported: string
     devToolsOff: string
     devToolsIdle: string
@@ -422,6 +424,8 @@ const EN: PanelCopy = {
     unrestrictedBrowserAccessHelp: 'Let the model read every HTTP(S) page, inspect all open tab titles and URLs, and perform actions—including following and closing tabs—without confirmation. Browser-protected page content remains inaccessible.',
     allowDevTools: 'Allow developer tools',
     allowDevToolsHelp: 'High privilege: lets the model inspect and modify page elements and CSS, run JavaScript in the page, and read captured network requests. Off by default, where every call asks for approval. The browser cannot keep its own DevTools open on a tab while this is attached.',
+    allowFeishuTools: 'Allow Feishu tools',
+    allowFeishuToolsHelp: 'Let the model read and edit Feishu/Lark cloud documents and their tables. Off by default; while it is off this tool is not loaded.',
     devToolsUnsupported: 'Unavailable — this browser does not provide the debugger API.',
     devToolsOff: 'Off — every call asks for approval.',
     devToolsIdle: 'Enabled — the debugger attaches on the first call.',
@@ -747,6 +751,8 @@ const ZH: PanelCopy = {
     unrestrictedBrowserAccessHelp: '模型无需确认即可读取所有 HTTP(S) 页面、查看全部已打开标签页的标题和链接，并执行包括跟随、关闭标签页在内的所有操作。浏览器受保护页面的内容仍不可访问。',
     allowDevTools: '允许开发者工具',
     allowDevToolsHelp: '高权限功能：允许模型查看并修改页面元素与 CSS、在页面中执行 JavaScript、读取已捕获的网络请求。默认关闭，关闭时每次调用都会弹出审批。附加调试器期间，浏览器无法在同一标签页打开自带的开发者工具。',
+    allowFeishuTools: '允许飞书工具',
+    allowFeishuToolsHelp: '允许模型读取和编辑飞书 / Lark 云文档及其表格。默认关闭；关闭时这个工具不会加载。',
     devToolsUnsupported: '不可用 —— 当前浏览器未提供调试器 API。',
     devToolsOff: '已关闭 —— 每次调用都会请求审批。',
     devToolsIdle: '已开启 —— 首次调用时附加调试器。',

@@ -65,8 +65,16 @@ export class BridgeClient {
      * only for an extension that claims it, and the user's own setting still
      * gates every call.
      */
-    private readonly capabilities: Pick<BridgeCaps, 'devTools'> = {},
+    private capabilities: Pick<BridgeCaps, 'devTools' | 'feishu'> = {},
   ) {}
+
+  /**
+   * Replace the capabilities advertised by the next `hello`.
+   * The caller reconnects so the host sees the new claim.
+   */
+  setCapabilities(capabilities: Pick<BridgeCaps, 'devTools' | 'feishu'>): void {
+    this.capabilities = capabilities
+  }
 
   /** Current coarse state (mirrors the last emitted sink value). */
   state: BridgeState = 'stopped'
