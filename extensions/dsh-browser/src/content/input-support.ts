@@ -18,10 +18,10 @@ const UPLOAD_ATTRIBUTE = 'data-dsh-upload'
 
 /** Focus one element and optionally select everything it contains. */
 function prepare(
-  args: { index?: number; selector?: string; select?: 'none' | 'contents' | 'end' },
+  args: { index?: number; ref?: string; selector?: string; select?: 'none' | 'contents' | 'end' },
   ids: ElementIds,
 ): { focused: boolean; selected: boolean } {
-  const focusedOnly = args.index === undefined && args.selector === undefined
+  const focusedOnly = args.index === undefined && args.ref === undefined && args.selector === undefined
   const element = focusedOnly ? document.activeElement : resolveActionTarget(args, ids)
   if (!(element instanceof Element)) {
     throw new ActionError('action-failed', 'No element has focus; click the target first or pass index or selector.')
@@ -63,7 +63,7 @@ function prepare(
 }
 
 /** Tag a file input so the debugger can address it by a unique selector. */
-function markUpload(args: { token: string; index?: number; selector?: string }, ids: ElementIds): string {
+function markUpload(args: { token: string; index?: number; ref?: string; selector?: string }, ids: ElementIds): string {
   const element = resolveActionTarget(args, ids)
   if (!(element instanceof HTMLInputElement) || element.type !== 'file') {
     throw new ActionError('action-failed', 'browser_upload needs an input element with type="file".')
