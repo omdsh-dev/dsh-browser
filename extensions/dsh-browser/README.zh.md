@@ -26,6 +26,7 @@ dsh 的**浏览器操作端**：让模型直接读取并操作你在浏览器里
 | 查看元素与 CSS | `browser_devtools_elements` / `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | 高权限：计算样式、盒模型、命中规则，并可现场修改 CSS 与属性来调试 |
 | 执行页面 JS | `browser_console_eval` / `browser_console_logs` | 高权限：在页面自身上下文执行代码，并读取记录的控制台输出 |
 | 网络抓包 | `browser_devtools_network` / `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | 高权限：已捕获请求列表、单条详情与正文（凭据类请求头默认脱敏） |
+| 飞书文档 | `browser_feishu` | 需显式开启。默认关闭，关闭时这个工具不会加载。按 Markdown 读写文档，并编辑表格。 |
 | 图片对话 | `session.prompt` / `session.attachment` | 按宿主能力启用图片选择、纯图片发送和持久历史预览 |
 | 引用你划选的内容 | 侧栏输入框 | 你在页面里选中的文字会变成输入框里的引用，随下一条消息一起发送 |
 
@@ -90,6 +91,10 @@ pnpm --filter dsh-browser-extension run test
 - **每个标签页只允许一个调试器**：Chrome 和 Edge 会拒绝第二个调试器，因此附加期间浏览器自带的开发者工具无法在同一标签页打开。工具返回会说明原因并提示先关闭该标签页的 DevTools。
 - **数据处理**：抓包只存在内存中，上限为 200 条请求与 500 条控制台记录，附加时与每次顶层导航时都会重置。`Authorization`、`Cookie`、`Set-Cookie` 等请求头默认显示为 `[redacted]`，除非某次调用显式选择；疑似认证 URL 的正文默认脱敏。
 - **平台**：Chrome 和 Edge。Firefox 构建不申请 `debugger` 权限，因此宿主也不会在该平台注册这一组工具。
+
+## 飞书工具（需显式开启）
+
+**允许飞书工具**默认关闭。关闭时扩展不声明 `browser_feishu`，宿主不注册它，旧调用也会直接拒绝。打开开关后扩展会重连，这个工具才会加载。普通页面工具在飞书页面上仍可使用，不必打开这个开关。`action=read` 和 `action=write` 按 Markdown 读写文档。表格动作为 `read_table`、`set_cell`、`insert_row`、`insert_column`、`delete_row`、`delete_column`。
 
 ## 权限说明
 

@@ -47,7 +47,10 @@ import {
   type RespondResult,
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
+import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, FEISHU_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
+import { parsePageKeyRequest, dispatchPageKey } from './page-key.ts'
+import { parsePagePasteRequest, dispatchPagePaste } from './page-paste.ts'
+import { parsePagePointerRequest, dispatchPagePointer } from './page-pointer.ts'
 import { requestHostStart, requestHostStop } from './native-host.ts'
 import { BridgeClient, type BridgeClaim, type BridgeProbeResult, type BridgeState, type BridgeStopReason } from './bridge.ts'
 import { createRpc } from './rpc.ts'
@@ -112,6 +115,8 @@ export interface Settings {
    * raises its own approval prompt, and the origin allowlist never covers it.
    */
   allowDevTools: boolean
+  /** Allow the Feishu document tool. Off by default, and the tool stays unloaded while it is off. */
+  allowFeishuTools: boolean
   /** Origins whose state-changing actions may run without another prompt. */
   trustedActionOrigins: string[]
   /** Show an OS notification when no side panel can display an approval. */
@@ -130,6 +135,7 @@ const SETTINGS_DEFAULTS: Settings = {
   sharePageContent: 'auto',
   unrestrictedBrowserAccess: false,
   allowDevTools: false,
+  allowFeishuTools: false,
   trustedActionOrigins: [],
   approvalNotifications: true,
   autoResumeSession: true,
@@ -587,6 +593,7 @@ function normalizeSettings(candidate: Settings): Settings {
     // A browser without a debugger API can never use the developer tools, so
     // the persisted choice is kept but the runtime path stays disabled.
     allowDevTools: candidate.allowDevTools === true && devToolsCapability,
+    allowFeishuTools: candidate.allowFeishuTools === true,
     trustedActionOrigins: trusted,
     approvalNotifications: candidate.approvalNotifications !== false,
     autoResumeSession: candidate.autoResumeSession !== false,
@@ -737,6 +744,14 @@ function unrestrictedAccessEnabled(): boolean {
  */
 function devToolsAllowed(): boolean {
   return settingsLoaded && settings.allowDevTools
+}
+
+/** Capabilities advertised in `hello`. Feishu stays absent while its switch is off. */
+function bridgeAdvertisedCaps(): Pick<BridgeCaps, 'devTools' | 'feishu'> {
+  return {
+    ...devToolsCapability ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {},
+    ...(settings.allowFeishuTools ? { feishu: { version: FEISHU_CAPS_VERSION } } : {}),
+  }
 }
 
 /** Page selections are captured only in a window with an open panel. */
@@ -1523,6 +1538,7 @@ function routeToolCall(call: ToolCall): void {
         input: inputRuntime,
         commitAction,
         rollbackActionCommit,
+        allowFeishuTools: settings.allowFeishuTools,
       },
     )
   }
@@ -1554,7 +1570,7 @@ function routeToolCall(call: ToolCall): void {
           controller.signal,
           target,
           () => target.id !== undefined && tabAffinity.allowsTarget(target.id, call.sessionId),
-          { unrestrictedAccess, input: inputRuntime, commitAction, rollbackActionCommit },
+          { unrestrictedAccess, input: inputRuntime, commitAction, rollbackActionCommit, allowFeishuTools: settings.allowFeishuTools },
         ))
   ).then(
     async (answer) => {
@@ -1849,7 +1865,7 @@ async function startBridge(explicit = false): Promise<void> {
       // Advertised as soon as the platform can serve it, so the host registers
       // the developer-tools group; the user's setting and per-call approval
       // still gate every one of those calls.
-      ...devToolsCapability ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {},
+      ...bridgeAdvertisedCaps(),
     })
     bridge = client
     rpc = createRpc(client)
@@ -1962,6 +1978,42 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     })
     return
   }
+  if (type === 'DSH_PAGE_KEY') {
+    const request = parsePageKeyRequest(message)
+    if (request === undefined) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    void dispatchPageKey(sender.tab.id, sender.frameId ?? 0, request).then(
+      (accepted) => { sendResponse({ ok: true, accepted }) },
+      () => { sendResponse({ ok: false, accepted: false }) },
+    )
+    return true
+  }
+  if (type === 'DSH_PAGE_PASTE') {
+    const request = parsePagePasteRequest(message)
+    if (request === undefined) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    void dispatchPagePaste(sender.tab.id, sender.frameId ?? 0, request).then(
+      (accepted) => { sendResponse({ ok: true, accepted }) },
+      () => { sendResponse({ ok: false, accepted: false }) },
+    )
+    return true
+  }
+  if (type === 'DSH_PAGE_POINTER') {
+    const request = parsePagePointerRequest(message)
+    if (request === undefined) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    void dispatchPagePointer(sender.tab.id, sender.frameId ?? 0, request).then(
+      (accepted) => { sendResponse({ ok: true, accepted }) },
+      () => { sendResponse({ ok: false, accepted: false }) },
+    )
+    return true
+  }
   if (type !== 'DSH_SELECTION' || sender.tab === undefined) return
   recordSelection(sender.tab, sender.frameId ?? 0, (message as { selection?: unknown }).selection)
 })
@@ -2057,10 +2109,13 @@ chrome.runtime.onConnect.addListener((port) => {
         void settingsReady.then(async () => {
           try {
             const previousConnection = { bridgeUrl: settings.bridgeUrl, token: settings.token, persistentConnection: persistentConnectionActive }
+            const previousFeishuTools = settings.allowFeishuTools
             await persistSettings(settingsMsg.settings)
             const connectionChanged = settings.bridgeUrl !== previousConnection.bridgeUrl
               || settings.token !== previousConnection.token
             const modeChanged = persistentConnectionActive !== previousConnection.persistentConnection
+            const feishuAdvertisementChanged = settings.allowFeishuTools !== previousFeishuTools
+            if (feishuAdvertisementChanged) bridge?.setCapabilities(bridgeAdvertisedCaps())
             if (connectionChanged || modeChanged) {
               // An explicit address supersedes a confirmed miss from this lease.
               discoveryLatch = 'idle'
@@ -2076,7 +2131,7 @@ chrome.runtime.onConnect.addListener((port) => {
             }
             if (hasConnectionLease()) {
               armBridgeKeepalive()
-              if (connectionChanged || settingsMsg.reconnect === true || (modeChanged && bridge?.state !== 'connected')) {
+              if (connectionChanged || feishuAdvertisementChanged || settingsMsg.reconnect === true || (modeChanged && bridge?.state !== 'connected')) {
                 await startBridge(settingsMsg.reconnect === true)
               }
               broadcastStatus()

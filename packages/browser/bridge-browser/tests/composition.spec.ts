@@ -356,6 +356,7 @@ describe('real Loader composition', () => {
     // extension advertises the capability.
     expect(tools.get('browser_devtools_elements')).toBeUndefined()
     expect(tools.get('browser_console_eval')).toBeUndefined()
+    expect(tools.get('browser_feishu')).toBeUndefined()
 
     const browserPrompt = (await ctx.systemPrompt.assemble()).sections
       .find((section) => section.name === 'tool:bridge-browser')?.text
@@ -429,6 +430,36 @@ describe('real Loader composition', () => {
     await waitFor(() => tools.get('browser_devtools_elements') === undefined)
     expect(tools.get('browser_console_eval')).toBeUndefined()
     // The baseline set is untouched by the retraction.
+    expect(tools.get('browser_snapshot')).toBeDefined()
+    expect(tools.get('browser_feishu')).toBeUndefined()
+
+    capabilityClient.ws.close()
+    legacyClient.ws.close()
+  })
+
+  it('registers the Feishu tool only for an extension that advertises it', { timeout: 60_000 }, async () => {
+    const { ctx, port } = await loadComposition()
+    const tools = ctx.get('tools') as ToolRegistry
+    expect(tools.get('browser_feishu')).toBeUndefined()
+
+    const capabilityClient = await connect(port)
+    send(capabilityClient.ws, {
+      t: 'hello',
+      token: '',
+      caps: {
+        textOnly: true,
+        snapshotMaxChars: 32_000,
+        maxInteractiveItems: 60,
+        feishu: { version: 1 },
+      },
+    })
+    await waitFor(() => tools.get('browser_feishu') !== undefined)
+    const prompt = (await ctx.systemPrompt.assemble()).sections
+      .find((section) => section.name === 'tool:bridge-browser')?.text
+    expect(prompt).toContain('browser_feishu')
+
+    const legacyClient = await connectReady(port)
+    await waitFor(() => tools.get('browser_feishu') === undefined)
     expect(tools.get('browser_snapshot')).toBeDefined()
 
     capabilityClient.ws.close()

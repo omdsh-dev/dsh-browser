@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   DEVTOOLS_CAPS_VERSION,
   DEVTOOLS_TOOL_NAMES,
+  FEISHU_CAPS_VERSION,
+  FEISHU_TOOL_NAMES,
   isDevToolsCaps,
+  isFeishuCaps,
   isServerFrame,
   parseBridgeFrame,
 } from '../src/protocol.ts'
@@ -25,6 +28,18 @@ describe('parseBridgeFrame', () => {
     expect(isDevToolsCaps({ version: DEVTOOLS_CAPS_VERSION })).toBe(true)
     expect(isDevToolsCaps({})).toBe(false)
     expect(isDevToolsCaps(undefined)).toBe(false)
+  })
+
+  it('accepts the optional Feishu capability', () => {
+    const withFeishu = { textOnly: true, snapshotMaxChars: 12000, maxInteractiveItems: 60, feishu: { version: FEISHU_CAPS_VERSION } }
+    expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps: withFeishu })))
+      .toEqual({ t: 'hello', token: 'x', caps: withFeishu })
+    const legacy = { textOnly: true, snapshotMaxChars: 12000, maxInteractiveItems: 60 }
+    expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps: legacy }))).toBeDefined()
+    expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps: { ...legacy, feishu: { version: 99 } } }))).toBeUndefined()
+    expect(isFeishuCaps({ version: FEISHU_CAPS_VERSION })).toBe(true)
+    expect(isFeishuCaps({})).toBe(false)
+    expect([...FEISHU_TOOL_NAMES]).toEqual(['browser_feishu'])
   })
 
   it('exposes the nine documented developer-tools names', () => {

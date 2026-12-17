@@ -268,6 +268,44 @@ describe('background bridge lifecycle', () => {
     })
   })
 
+  it('advertises Feishu tools only after the Feishu switch turns on', async () => {
+    const chromeMock = mockChrome({
+      localGet: async () => ({
+        dshSettings: { bridgeUrl: 'ws://127.0.0.1:3080/ext/bridge', allowFeishuTools: false },
+      }),
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      wsUrl: 'ws://127.0.0.1:3080/ext/bridge',
+    }), { status: 200 })))
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const first = FakeWebSocket.instances[0]!
+    first.open()
+    await vi.waitFor(() => { expect(first.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
+    const firstHello = first.sent.find((frame) => (frame as { t?: string }).t === 'hello') as { caps: Record<string, unknown> }
+    expect(firstHello.caps.feishu).toBeUndefined()
+    first.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 },
+    })
+
+    panel.onMessage.emit({
+      type: 'settings',
+      id: 'settings-feishu-on',
+      settings: { allowFeishuTools: true },
+    })
+    await vi.waitFor(() => { expect(FakeWebSocket.instances.length).toBeGreaterThan(1) })
+    const next = FakeWebSocket.instances.at(-1)!
+    next.open()
+    await vi.waitFor(() => { expect(next.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
+    const hello = next.sent.find((frame) => (frame as { t?: string }).t === 'hello') as { caps: Record<string, unknown> }
+    expect(hello.caps.feishu).toEqual({ version: 1 })
+  })
+
   it('acknowledges a policy setting only after persistence without restarting the bridge', async () => {
     let finishSettingsWrite!: () => void
     const settingsWrite = new Promise<void>((resolve) => { finishSettingsWrite = resolve })

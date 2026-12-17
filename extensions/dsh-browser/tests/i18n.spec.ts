@@ -45,9 +45,11 @@ describe('browser locale selection', () => {
     expect(PANEL_COPY.en.app.newSession).toBe('New chat')
     expect(PANEL_COPY.en.approval.allowOnce).toBe('Allow once')
     expect(PANEL_COPY.en.settings.unrestrictedBrowserAccess).toBe('Allow unrestricted browser control')
+    expect(PANEL_COPY.en.settings.allowFeishuTools).toBe('Allow Feishu tools')
     expect(PANEL_COPY.zh.app.newSession).toBe('新对话')
     expect(PANEL_COPY.zh.approval.allowOnce).toBe('仅允许这一次')
     expect(PANEL_COPY.zh.settings.unrestrictedBrowserAccess).toBe('允许模型完全控制浏览器')
+    expect(PANEL_COPY.zh.settings.allowFeishuTools).toBe('允许飞书工具')
   })
 })
 

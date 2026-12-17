@@ -2,6 +2,7 @@
 
 import type { ToolCall } from './tools.ts'
 import type { TabFrame } from './frames.ts'
+import { isFeishuReadCall, isFeishuWriteCall } from './feishu-call.ts'
 import type { ApprovalAuthorization, ApprovalPrompt } from '../security/approval.ts'
 import { getUiLocale, type UiLocale } from '../i18n.ts'
 
@@ -120,6 +121,49 @@ export function approvalPromptForCall(
   frames: TabFrame[],
   locale: UiLocale = getUiLocale(),
 ): ApprovalPrompt | undefined {
+  if (isFeishuWriteCall(call)) {
+    const frameId = requestedFrame(call.args)
+    const target = frames.find((frame) => frame.frameId === frameId) ?? frames.find((frame) => frame.frameId === 0)
+    const origins = uniqueOrigins(target === undefined ? [] : [target], frames)
+    const action = typeof call.args.action === 'string' ? call.args.action : 'edit'
+    const length = typeof call.args.markdown === 'string' ? call.args.markdown.length : 0
+    const tableEdit = action !== 'write'
+    return {
+      kind: 'action',
+      action: 'browser_feishu',
+      summary: tableEdit
+        ? localized(locale, `Change the Feishu table (${action})`, `修改飞书表格（${action}）`)
+        : localized(
+          locale,
+          `Paste ${length} characters of Markdown into the Feishu document`,
+          `向飞书文档粘贴 ${length} 个字符的 Markdown`,
+        ),
+      origins,
+      canTrust: origins.length === 1,
+    }
+  }
+  if (isFeishuReadCall(call)) {
+    if (sharePageContent !== 'ask') return undefined
+    const targetFrames = frames.filter((frame) => frame.frameId === requestedFrame(call.args))
+    const tableRead = call.args.action === 'read_table' || call.name === 'browser_feishu_table'
+    return {
+      kind: 'read',
+      action: 'browser_feishu',
+      summary: tableRead
+        ? localized(locale, 'Read the Feishu table', '读取飞书表格')
+        : localized(
+          locale,
+          call.args.selection === true
+            ? 'Read the Feishu document selection as Markdown'
+            : 'Read the Feishu document as Markdown',
+          call.args.selection === true
+            ? '将飞书文档选区读取为 Markdown'
+            : '将飞书文档读取为 Markdown',
+        ),
+      origins: uniqueOrigins(targetFrames, frames),
+      canTrust: false,
+    }
+  }
   // A screenshot photographs exactly what the user sees — passwords, private
   // messages, account balances included — so it always prompts, regardless of
   // the page-content sharing preference. Only unrestricted access skips it.
