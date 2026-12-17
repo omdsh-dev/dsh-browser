@@ -4,17 +4,17 @@ English | [中文](README.zh.md)
 
 The **browser-operation end** of dsh: the model reads and operates the browser page you have open — extract content, click elements, fill forms, scroll, and navigate, all in the real page with your login state preserved. The side panel is the conversation entry.
 
-Browser pages are rendered as structured text with a numbered interactive-element inventory. `browser_screenshot` can also capture the controlled viewport after approval. When the DSH host advertises image support, the side panel accepts PNG, JPEG, WebP, and GIF attachments and renders their durable history references.
+Browser pages are rendered as structured text with a numbered interactive-element inventory. Each control keeps a stable ref. `browser_screenshot` can also capture the controlled viewport after approval, and the screenshot does not replace those refs. When the DSH host advertises image support, the side panel accepts PNG, JPEG, WebP, and GIF attachments and renders their durable history references.
 
 ## What the model can do
 
 | Capability | Action | Notes |
 |---|---|---|
-| Read page | `browser_snapshot` | Title/URL/main text/numbered inventory/form fields (sensitive values masked); `delta: true` returns only changes, `frame` reads one iframe, `query` locates any element and returns its selector |
+| Read page | `browser_snapshot` | Title/URL/main text/numbered inventory with refs/form fields (sensitive values masked); `delta: true` returns only changes, `frame` reads one iframe, `query` locates any element and returns its ref and selector |
 | Capture viewport | `browser_screenshot` | Captures visible pixels without masking; requires screenshot approval unless unrestricted control is enabled |
-| Click | `browser_click` | Click or double-click by index or selector; supports mouse buttons and modifiers |
-| Text | `browser_type` | Type text; `replace` clears first; `mode` chooses insertion or per-character keys |
-| Keys | `browser_press` | Keys and chords, including held modifiers across calls |
+| Click | `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers |
+| Text | `browser_type` | Type text by ref; `replace` or `clear` clears first; `submit` presses Enter; `mode` chooses insertion or per-character keys |
+| Keys | `browser_press` | Keys and chords, including held modifiers across calls; an optional ref focuses the target first |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard / files | `browser_clipboard` / `browser_upload` | Write or paste text and rich HTML; attach local files to a file input |
 | Navigate | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | Navigation inside the controlled tab, or open a URL in a new tab and follow it |

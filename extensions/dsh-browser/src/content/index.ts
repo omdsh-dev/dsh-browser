@@ -90,6 +90,7 @@ function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, send
     args?: Record<string, unknown>
     budget?: Partial<SnapshotBudget>
     includePageDelta?: boolean
+    frameId?: number
   }
   const action = actionMsg.action ?? ''
   const args = actionMsg.args ?? {}
@@ -98,6 +99,7 @@ function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, send
     ids,
     budget: actionBudget,
     includePageDelta: actionMsg.includePageDelta === true,
+    frameId: typeof actionMsg.frameId === 'number' ? actionMsg.frameId : 0,
   }).then(
     (result) => { sendResponse({ ok: true, result }) },
     (error: unknown) => {

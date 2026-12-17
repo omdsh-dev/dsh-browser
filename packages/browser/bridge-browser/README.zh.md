@@ -81,10 +81,10 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 | 工具 | 用途 |
 |---|---|
-| `browser_snapshot` | 结构化文本快照（标题/URL/正文/清单/表单）；`delta: true` 只返回变化，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位元素并给出选择器。 |
-| `browser_click` | 按编号或选择器点击、双击；支持鼠标按键和修饰键。 |
-| `browser_type` | 按编号/选择器或向当前焦点输入文本；`replace` 先选中内容，`mode` 选择光标插入或逐字符按键。 |
-| `browser_press` | 单键或组合键（`modifiers`），`action: down/up` 跨调用按住，`repeat` 重复。 |
+| `browser_snapshot` | 结构化文本快照（标题/URL/正文/清单/表单）。每个控件都有稳定的 ref。`delta: true` 只返回变化，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位元素并给出 ref 和选择器。 |
+| `browser_click` | 按 ref 或选择器点击、双击；支持鼠标按键和修饰键。 |
+| `browser_type` | 按 ref 或向当前焦点输入文本；`replace` 或 `clear` 先清空，`submit` 随后按下 Enter，`mode` 选择光标插入或逐字符按键。 |
+| `browser_press` | 单键或组合键（`modifiers`），可选 ref 先聚焦目标，`action: down/up` 跨调用按住，`repeat` 重复。 |
 | `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；把本机文件附加到 file input（系统粘贴与上传在 Chrome 和 Edge 可用）。 |
 | `browser_scroll` / `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | 页面滚动与导航；滚动时可用 `frame` 指定 iframe。 |
 | `browser_get_text` / `browser_wait` | 读区域文本 / 稳定检测。 |

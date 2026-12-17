@@ -95,7 +95,7 @@ describe('renderFound', () => {
     const found = findElements({ text: 'File', limit: 10 })
     const text = renderFound(found, { text: 'File', limit: 10 }, () => 7)
     expect(text).toContain('Found 1 element(s) matching text "File"')
-    expect(text).toContain('[7] generic "File"')
+    expect(text).toContain('e7 generic "File"')
     expect(text).toContain('selector=#item')
   })
 

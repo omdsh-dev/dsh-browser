@@ -314,10 +314,10 @@ async function mountBridge(
       name: 'tool:bridge-browser',
       order: 107,
       text: () => 'A browser bridge may be connected. To read or operate the user\'s active browser page, call browser_snapshot '
-        + '(text-only; numbered items are the click/type targets), unless the current turn already includes a plugin-provided '
-        + 'followed-page browser_snapshot. Reuse that injected snapshot and its indices directly. Never assume page content you have not snapshotted. '
-        + 'When visual appearance matters, call browser_screenshot to capture the controlled tab viewport as an image. '
-        + 'Use browser_snapshot { query } to locate controls by text or selector; browser_click targets elements by index or selector, '
+        + 'and act on its refs, unless the current turn already includes a plugin-provided '
+        + 'followed-page browser_snapshot. Reuse that injected snapshot and its refs directly. Never assume page content you have not snapshotted. '
+        + 'When visual appearance matters, call browser_screenshot to capture the controlled tab viewport as an image. Screenshots do not replace snapshot refs. '
+        + 'Use browser_snapshot { query } to locate controls; browser_click targets refs, '
         + 'browser_press sends chords and held keys, and browser_clipboard pastes rich content into editors.'
         + (devToolsDisposers === undefined
           ? ''

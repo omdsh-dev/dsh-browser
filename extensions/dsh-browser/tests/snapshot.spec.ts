@@ -25,6 +25,7 @@ describe('buildSnapshot', () => {
     expect(text).toContain('Main content:')
     expect(text).toContain('Interactive elements:')
     expect(text).toContain('Form fields:')
+    expect(text).toContain('[ref=e')
     expect(text).toContain('登录')
     expect(text).toContain('user@example.com')
     expect(text).toContain('value="••••"')
@@ -57,6 +58,7 @@ describe('buildSnapshot', () => {
     expect(second.changed).not.toContain(bIndex)
     const secondText = renderSnapshot(second, true)
     expect(secondText).toContain('Changed interactive elements:')
+    expect(secondText).toContain('[ref=')
     expect(secondText).toContain('甲已改名')
     expect(secondText).not.toContain('Call browser_snapshot again')
 
@@ -73,7 +75,7 @@ describe('buildSnapshot', () => {
     const first = buildSnapshot(ids, { budget: BUDGET }, null)
     const firstText = renderSnapshot(first, false)
 
-    expect(firstText).toContain('checkbox "邮件通知" [unchecked]')
+    expect(firstText).toContain('checkbox "邮件通知" [ref=e1] [unchecked]')
     expect(firstText).toContain('checked=false')
     expect(firstText).not.toContain('value="on"')
 
@@ -81,7 +83,7 @@ describe('buildSnapshot', () => {
     const second = buildSnapshot(ids, { delta: true, budget: BUDGET }, first)
     const secondText = renderSnapshot(second, true)
     expect(second.changed).toContain(ids.indexOf(checkbox))
-    expect(secondText).toContain('checkbox "邮件通知" [checked]')
+    expect(secondText).toContain('checkbox "邮件通知" [ref=e1] [checked]')
     expect(secondText).toContain('checked=true')
   })
 

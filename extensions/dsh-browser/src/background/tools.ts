@@ -38,6 +38,7 @@ import type { InputSetupRequest, InputSetupResult } from '../shared/input-setup.
 import { writeClipboard } from './clipboard-write.ts'
 import type { ClipboardWriteOutcome } from '../shared/clipboard.ts'
 import { resolveDebuggerFrame } from './debugger-frame.ts'
+import { normalizeBrowserCall } from './browser-call.ts'
 
 /** A tool call from the bridge. */
 export interface ToolCall {
@@ -192,6 +193,7 @@ async function sendAction(
     type: 'DSH_ACTION',
     action: call.name,
     args: withoutFrame(call.args),
+    frameId: frame.frameId,
     ...budget === undefined ? {} : { budget },
     ...includePageDelta ? { includePageDelta: true } : {},
   }, frame.documentId === undefined ? { frameId: frame.frameId } : { documentId: frame.documentId })
@@ -448,6 +450,7 @@ function describeClipboardWrite(outcome: ClipboardWriteOutcome): string {
 
 /** Describe the target in a status line without echoing page text. */
 function describeTarget(args: Record<string, unknown>): string {
+  if (typeof args.ref === 'string' && args.ref !== '') return `element ${args.ref}`
   if (args.index !== undefined) return `element [${String(args.index)}]`
   if (typeof args.selector === 'string') return `element (${args.selector})`
   return 'the focused element'
@@ -666,10 +669,11 @@ async function prepareInputTarget(
   args: Record<string, unknown>,
   select: 'none' | 'contents' | 'end',
 ): Promise<void> {
-  if (args.index === undefined && typeof args.selector !== 'string') return
+  if (args.index === undefined && args.ref === undefined && typeof args.selector !== 'string') return
   await sendInputSetup(tabId, frame, {
     op: 'prepare',
     ...(args.index === undefined ? {} : { index: args.index as number }),
+    ...(typeof args.ref === 'string' ? { ref: args.ref } : {}),
     ...(typeof args.selector === 'string' ? { selector: args.selector } : {}),
     select,
   })
@@ -791,8 +795,8 @@ async function trustedUpload(
   runtime: InputRuntime | undefined,
 ): Promise<ToolAnswer | undefined> {
   const args = call.args
-  if (args.index === undefined && typeof args.selector !== 'string') {
-    throw new InputError('bad-args', 'browser_upload needs index or selector for the file input.')
+  if (args.index === undefined && args.ref === undefined && typeof args.selector !== 'string') {
+    throw new InputError('bad-args', 'browser_upload needs ref, index, or selector for the file input.')
   }
   const paths = requestedPaths(args.paths)
   const input = requireInput(runtime)
@@ -801,6 +805,7 @@ async function trustedUpload(
     op: 'upload-mark',
     token,
     ...(args.index === undefined ? {} : { index: args.index as number }),
+    ...(typeof args.ref === 'string' ? { ref: args.ref } : {}),
     ...(typeof args.selector === 'string' ? { selector: args.selector } : {}),
   })
   if (mark.op !== 'upload-mark') {
@@ -1263,6 +1268,9 @@ export async function dispatchToolCall(
   targetStillAllowed?: () => boolean,
   tabManagement: TabManagementContext = { unrestrictedAccess: false },
 ): Promise<ToolAnswer> {
+  const normalized = normalizeBrowserCall(call)
+  if ('ok' in normalized) return normalized
+  call = normalized
   if (call.name === 'browser_open_tab') {
     return unavailable('browser_open_tab must be dispatched through the background open-tab path.')
   }
@@ -1418,7 +1426,7 @@ function validateElementTarget(call: ToolCall, tabId: number, frames: TabFrame[]
   // A selector or "the focused element" is self-contained; only
   // a snapshot index needs a snapshot of the same document to resolve.
   if (!INDEX_TARGETED_TOOLS.has(call.name)) return undefined
-  if (call.args.index === undefined) return undefined
+  if (call.args.index === undefined && call.args.ref === undefined) return undefined
   const frameId = requestedFrame(call.args)
   const frame = frames.find((candidate) => candidate.frameId === frameId)
   const snapshotted = snapshotDocumentsByTab.get(tabId)?.get(frameId)
