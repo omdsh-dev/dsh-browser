@@ -25,10 +25,10 @@ describe('browser page context', () => {
     })
     expect(message.content).toEqual([{
       type: 'text',
-      text: expect.stringContaining('browser page context was refreshed'),
+      text: expect.stringContaining('User followed this tab'),
     }])
-    expect(message.content[0].text).toContain('already completed browser_snapshot')
-    expect(message.content[0].text).toContain('do not take an immediate duplicate snapshot')
+    expect(message.content[0].text).toContain('Reuse this browser_snapshot and its indices')
+    expect(message.content[0].text).toContain('unless context is missing')
   })
 
   it('injects immediately when the Agent is live', () => {

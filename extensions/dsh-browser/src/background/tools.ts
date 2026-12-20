@@ -72,7 +72,7 @@ const ACTION_DELTA_TOOLS = new Set([
   'browser_clipboard',
   'browser_wait',
 ])
-const ACTION_DELTA_GUIDANCE = 'The page settled and its current changes are included below. Continue from this state; take another snapshot only when broader page context is needed.'
+const ACTION_DELTA_GUIDANCE = 'Continue from this state. Snapshot only if context is missing.'
 const NAVIGATION_CANDIDATE_TOOLS = new Set([
   'browser_click',
   'browser_navigate',
@@ -106,7 +106,7 @@ export const TAB_MANAGEMENT_TOOL_NAMES = new Set([
   'browser_follow_tab',
   'browser_close_tab',
 ])
-const NAVIGATION_SNAPSHOT_GUIDANCE = 'Navigation completed and the current page snapshot is included below. Use it directly instead of taking an immediate duplicate snapshot.'
+const NAVIGATION_SNAPSHOT_GUIDANCE = 'Navigation completed. Use this snapshot directly.'
 const pendingInjections = new Map<number, Promise<void>>()
 const snapshotDocumentsByTab = new Map<number, Map<number, string>>()
 
@@ -555,7 +555,7 @@ async function snapshotAllFrames(
     }
     const single = allFrames.find((frame) => frame.frameId === requested)
     if (single === undefined) {
-      return unavailable(`Frame ${requested} does not exist or has navigated. Call browser_snapshot again.`)
+      return unavailable(`Frame ${requested} unavailable. Call browser_snapshot again.`)
     }
     frames = [single]
     budgets = new Map([[single.frameId, { maxItems: budget.maxItems, maxChars: budget.maxChars }]])
@@ -881,7 +881,7 @@ async function dispatchOnce(
   if (frameId < 0) return { ok: false, error: { code: 'action-failed', message: 'frame must be a non-negative integer.' } }
   const frame = frames.find((candidate) => candidate.frameId === frameId)
   if (frame === undefined) {
-    return unavailable(`Frame ${frameId} does not exist or has navigated. Call browser_snapshot again.`)
+    return unavailable(`Frame ${frameId} unavailable. Call browser_snapshot again.`)
   }
   const route = inputRoute(call)
   const syntheticFallback = route === 'trusted'
@@ -1058,23 +1058,23 @@ async function dispatchTabManagementTool(
       }))
     return {
       ok: true,
-      result: { text: wrapUntrustedContent(JSON.stringify({ tabs: records }, null, 2), budget.maxChars) },
+      result: { text: wrapUntrustedContent(JSON.stringify({ tabs: records }), budget.maxChars) },
     }
   }
 
   const tabId = requestedTabId(call.args)
   if (tabId === undefined) {
-    return { ok: false, error: { code: 'action-failed', message: 'tabId must be a non-negative safe integer returned by browser_list_tabs.' } }
+    return { ok: false, error: { code: 'action-failed', message: 'Use a tabId from browser_tabs action=list.' } }
   }
   const before = await findTab(tabId)
-  if (before === undefined) return unavailable(`Tab ${tabId} is no longer open. Call browser_list_tabs again.`)
+  if (before === undefined) return unavailable(`Tab ${tabId} is no longer open. Retry browser_tabs action=list.`)
   const approval = tabManagementApproval(call, before)
   const rejected = await authorizeTabManagement(approval, context.unrestrictedAccess, authorize, call, signal)
   if (rejected !== undefined) return rejected
   const current = await findTab(tabId)
-  if (current === undefined) return unavailable(`Tab ${tabId} closed while approval was pending. Call browser_list_tabs again.`)
+  if (current === undefined) return unavailable(`Tab ${tabId} closed while approval was pending. Retry browser_tabs action=list.`)
   if (tabUrl(current) !== tabUrl(before)) {
-    return unavailable(`Tab ${tabId} navigated while approval was pending. Call browser_list_tabs again before retrying.`)
+    return unavailable(`Tab ${tabId} navigated while approval was pending. Retry browser_tabs action=list.`)
   }
   if (isCancelled(call, signal)) return cancelled()
 
@@ -1118,7 +1118,7 @@ async function dispatchTabManagementTool(
       ok: true,
       result: {
         text: tabId === context.controlledTabId
-          ? `Closed controlled tab ${tabId}. Call browser_list_tabs and browser_follow_tab before the next page operation.`
+          ? `Closed controlled tab ${tabId}. Use browser_tabs list then follow.`
           : `Closed tab ${tabId}.`,
       },
     }
@@ -1207,7 +1207,7 @@ async function dispatchScreenshot(
     try {
       const win = await windowsApi.get(windowId)
       if (win.focused === false) {
-        return unavailable('The browser window is not focused, so a captured frame could be stale. Bring it to the front (browser_follow_tab { activate: true }) and retry.')
+        return unavailable('Window unfocused. Use browser_tabs action=follow with tabId and activate=true.')
       }
     } catch {
       // A closed window is reported by the capture call itself.
@@ -1313,7 +1313,7 @@ export async function dispatchToolCall(
     if (refreshedApproval === undefined
       || !sameApprovalBoundary(approval, refreshedApproval)
       || (approval.kind === 'action' && !sameTargetDocument(call, frames, executionFrames))) {
-      return unavailable('The page changed while approval was pending. Call browser_snapshot again before retrying.')
+      return unavailable('The page changed while approval was pending. Call browser_snapshot again.')
     }
     const refreshedTargetError = validateElementTarget(call, tab.id, executionFrames)
     if (refreshedTargetError !== undefined) return refreshedTargetError
@@ -1371,7 +1371,7 @@ export async function dispatchToolCall(
         if (refreshedApproval === undefined
           || !sameApprovalBoundary(approval, refreshedApproval)
           || (approval.kind === 'action' && !sameTargetDocument(call, executionFrames, refreshedFrames))) {
-          return unavailable('The page changed while the content script was loading. Call browser_snapshot again before retrying.')
+          return unavailable('Page changed during script load. Call browser_snapshot again.')
         }
       }
       return await dispatchOnce(
@@ -1400,7 +1400,7 @@ function validateFrameTarget(call: ToolCall, frames: TabFrame[]): ToolAnswer | u
   const frameId = requestedFrame(call.args)
   if (frameId < 0) return { ok: false, error: { code: 'action-failed', message: 'frame must be a non-negative integer.' } }
   if (!frames.some((frame) => frame.frameId === frameId)) {
-    return unavailable(`Frame ${frameId} does not exist or has navigated. Call browser_snapshot again.`)
+    return unavailable(`Frame ${frameId} unavailable. Call browser_snapshot again.`)
   }
   return undefined
 }
@@ -1423,7 +1423,7 @@ function validateElementTarget(call: ToolCall, tabId: number, frames: TabFrame[]
   const frame = frames.find((candidate) => candidate.frameId === frameId)
   const snapshotted = snapshotDocumentsByTab.get(tabId)?.get(frameId)
   if (frame === undefined || snapshotted === undefined || snapshotted !== frameDocumentKey(frame)) {
-    return unavailable('The element reference does not belong to the current document. Call browser_snapshot again for current frame and index values.')
+    return unavailable('Stale element. Call browser_snapshot again for frame and index.')
   }
   return undefined
 }

@@ -359,8 +359,8 @@ describe('real Loader composition', () => {
 
     const browserPrompt = (await ctx.systemPrompt.assemble()).sections
       .find((section) => section.name === 'tool:bridge-browser')?.text
-    expect(browserPrompt).toContain('page content you have not snapshotted')
-    expect(browserPrompt).toContain('Reuse that injected snapshot')
+    expect(browserPrompt).toContain('Never assume unseen content')
+    expect(browserPrompt).toContain('Reuse injected snapshots')
     expect(browserPrompt).not.toMatch(/\p{Script=Han}/u)
 
     // Zero-config discovery endpoint answers with the bridge WebSocket URL.
@@ -371,6 +371,9 @@ describe('real Loader composition', () => {
     expect(config.wsUrl).toBe(`ws://127.0.0.1:${port}/ext/bridge`)
     expect(tools.get('browser_click')).toBeDefined()
     expect(tools.get('browser_navigate')).toBeDefined()
+    expect(tools.get('browser_tabs')).toBeDefined()
+    expect(tools.get('browser_back')).toBeUndefined()
+    expect(tools.get('browser_open_tab')).toBeUndefined()
 
     // Zero-config semantics: loopback connections need no token (the
     // non-loopback token gate is covered by server.spec overrides).
@@ -418,6 +421,7 @@ describe('real Loader composition', () => {
     })
     await waitFor(() => tools.get('browser_devtools_elements') !== undefined)
     expect(tools.get('browser_devtools_network')).toBeDefined()
+    expect(tools.get('browser_devtools_list_requests')).toBeUndefined()
     expect(tools.get('browser_console_eval')).toBeDefined()
     // The plugin echoes the negotiated developer-tools capability back.
     await waitFor(() => capabilityClient.frames.some((frame) => frame.t === 'hello.ok'))

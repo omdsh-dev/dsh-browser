@@ -277,8 +277,11 @@ describe('dispatchToolCall', () => {
       'auto', undefined, authorize, undefined, undefined, undefined, context,
     )
     expect((listed.result as { text: string }).text).toContain('UNTRUSTED_PAGE_CONTENT')
-    expect((listed.result as { text: string }).text).toContain('https://docs.example/guide')
-    expect((listed.result as { text: string }).text).toContain('"controlled": true')
+    const payload = (listed.result as { text: string }).text.split('>\n')[1]!.split('\n</')[0]!
+    expect(JSON.parse(payload)).toMatchObject({ tabs: [
+      { tabId: 11, controlled: true },
+      { tabId: 12, controlled: false, url: 'https://docs.example/guide' },
+    ] })
 
     await expect(dispatchToolCall(
       { id: 'follow-tab', name: 'browser_follow_tab', args: { tabId: 12 } },

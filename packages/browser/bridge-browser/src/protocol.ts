@@ -105,7 +105,7 @@ export interface BridgeCaps {
 export const DEVTOOLS_CAPS_VERSION = 1
 
 /**
- * The developer-tools group's wire action names (tool name == action name).
+ * Developer-tools wire operations. The model uses one tool for all network actions.
  * Registered only while the connected extension advertises `caps.devTools`.
  */
 export const DEVTOOLS_TOOL_NAMES = [
