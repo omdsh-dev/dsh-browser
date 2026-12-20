@@ -142,6 +142,44 @@ afterEach(() => {
 })
 
 describe('background bridge lifecycle', () => {
+  it('publishes saved permissions during hello and revokes them on the same socket', async () => {
+    const chromeMock = mockChrome({
+      localGet: async () => ({ dshSettings: { bridgeUrl: 'wss://bridge.example/ext/bridge', sharePageContent: 'off' } }),
+      tabQuery: async () => [],
+    })
+    Object.assign(chrome, { debugger: { attach: vi.fn(), sendCommand: vi.fn() } })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await vi.waitFor(() => { expect(socket.sent[0]).toMatchObject({ t: 'hello', caps: { pageContent: false } }) })
+    expect(socket.sent[0]).not.toHaveProperty('caps.devTools')
+    panel.onMessage.emit({ type: 'settings', id: 'enable', settings: { allowDevTools: true, sharePageContent: 'ask' } })
+    await vi.waitFor(() => {
+      expect(panel.postMessage).toHaveBeenCalledWith({ type: 'settings.result', id: 'enable', ok: true })
+    })
+    expect(socket.sent).toHaveLength(1)
+    socket.receive({ t: 'hello.ok', caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 } })
+    const updates = () => socket.sent.filter(frame => (frame as { t: string }).t === 'caps.update')
+    await vi.waitFor(() => {
+      expect(updates()[0]).toMatchObject({ caps: { devTools: { version: 1 }, pageContent: true } })
+    })
+    panel.onMessage.emit({ type: 'settings', settings: { allowDevTools: false, sharePageContent: 'off' } })
+    await vi.waitFor(() => { expect(updates()[1]).toMatchObject({ caps: { pageContent: false } }) })
+    expect(updates()[1]).not.toHaveProperty('caps.devTools')
+    socket.receive({ t: 'tool.call', id: 'stale', name: 'browser_console_eval', args: {}, expiresAt: Date.now() + 10_000 })
+    await vi.waitFor(() => {
+      expect(socket.sent).toContainEqual(expect.objectContaining({ t: 'tool.result', id: 'stale', ok: false }))
+    })
+    expect(chrome.debugger.attach).not.toHaveBeenCalled()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(updates()).toHaveLength(2)
+    socket.close(4000, 'replaced')
+  })
+
   it('does not probe, connect, or arm keepalive just because the extension loads', async () => {
     const chromeMock = mockChrome()
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({

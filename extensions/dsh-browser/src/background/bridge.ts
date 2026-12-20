@@ -59,14 +59,21 @@ export class BridgeClient {
     private readonly probe: BridgeProbe = async () => true,
     /** Whether a disconnected client still has an active user-owned lease. */
     private readonly shouldReconnect: () => boolean = () => true,
-    /**
-     * Capabilities this build can serve beyond the text snapshot contract.
-     * Advertised on every `hello`: the host registers the developer-tools group
-     * only for an extension that claims it, and the user's own setting still
-     * gates every call.
-     */
-    private readonly capabilities: Pick<BridgeCaps, 'devTools'> = {},
+    /** Effective permissions, advertised on hello and whenever settings change. */
+    private capabilities: Pick<BridgeCaps, 'devTools' | 'pageContent'> = {},
   ) {}
+
+  private clientCaps(): BridgeCaps {
+    return { textOnly: true, snapshotMaxChars: DEFAULT_SNAPSHOT_MAX_CHARS, maxInteractiveItems: 60, ...this.capabilities }
+  }
+
+  /** Replace, never merge: an omitted capability is a revocation. */
+  updateCapabilities(next: Pick<BridgeCaps, 'devTools' | 'pageContent'>): void {
+    if (next.devTools?.version === this.capabilities.devTools?.version
+      && next.pageContent === this.capabilities.pageContent) return
+    this.capabilities = next
+    if (this.state === 'connected') this.send({ t: 'caps.update', caps: this.clientCaps() })
+  }
 
   /** Current coarse state (mirrors the last emitted sink value). */
   state: BridgeState = 'stopped'
@@ -189,16 +196,12 @@ export class BridgeClient {
         continue
       }
 
-      // Authenticate: hello must be accepted before any other traffic.
+      // Remember the advertisement across the asynchronous handshake.
+      const advertised = this.capabilities
       socket.send(JSON.stringify({
         t: 'hello',
         token: this.token,
-        caps: {
-          textOnly: true,
-          snapshotMaxChars: DEFAULT_SNAPSHOT_MAX_CHARS,
-          maxInteractiveItems: 60,
-          ...this.capabilities,
-        },
+        caps: this.clientCaps(),
       } satisfies ClientFrame))
 
       let authed = false
@@ -241,6 +244,7 @@ export class BridgeClient {
       }
 
       this.attempt = 0
+      if (advertised !== this.capabilities) this.send({ t: 'caps.update', caps: this.clientCaps() })
       this.emitState('connected')
 
       await new Promise<void>((resolve) => {

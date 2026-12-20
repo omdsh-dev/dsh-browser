@@ -91,7 +91,7 @@ export interface BridgeServerDeps {
   /** Capabilities to echo in `hello.ok` (negotiated snapshot budgets). */
   caps: BridgeCaps
   /**
-   * Called after each accepted `hello`, with the capabilities that connection
+   * Called after each accepted `hello` or `caps.update`, with the capabilities that connection
    * advertised, and again with `undefined` when the active connection drops
    * (so the plugin can tear down the developer-tools group it registered for
    * that connection; a replacement by another `hello` fires the new caps
@@ -406,6 +406,13 @@ export class BridgeServer {
 
   private handleReadyFrame(frame: BridgeFrame): void {
     switch (frame.t) {
+      case 'caps.update':
+        // Only the authenticated socket that still owns the slot reaches here.
+        if (this.current !== null) {
+          this.current.clientCaps = frame.caps
+          this.deps.onCapsChange?.(frame.caps)
+        }
+        break
       case 'rpc':
         this.routeRpc(frame)
         break

@@ -114,7 +114,9 @@ Clicks, text entry, and scrolling run in the selected document, including cross-
 
 ### Developer tools (high privilege)
 
-This group is registered only while the connected extension advertises the `devTools` capability, which the Chrome/Edge build does and the Firefox build does not. The group is (un)registered as connections come and go: a new authenticated connection advertises its capability, and when the last connection drops the host is notified so the group is unregistered again. Each call requires consent through **Allow developer tools** in Settings, a current side-panel session grant, or a per-call approval (allow once / trust this session / deny). Session trust expires when the last panel closes or the worker restarts. The blanket browser-control switch and the persistent origin allowlist do not cover this group.
+Chrome and Edge advertise this group only when **Allow developer tools** is enabled. It also controls native input, system paste and file uploads. Firefox does not advertise debugger support. Unrestricted browser control and origin trust cannot enable it.
+
+The authenticated extension replaces its capabilities via `caps.update` without reconnecting. With page sharing off, the host omits snapshots, text extraction, screenshots and injected page context. Unrestricted control implies automatic page sharing. Each model request uses current schemas and instructions, filtering obsolete declarations, calls and results without editing the session log.
 
 | Tool | Purpose |
 |---|---|

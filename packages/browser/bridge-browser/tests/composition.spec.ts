@@ -349,8 +349,9 @@ describe('real Loader composition', () => {
   it('boots the bridge, authenticates over a real socket, and drives real gateway RPCs', { timeout: 60_000 }, async () => {
     const { ctx, port } = await loadComposition()
 
-    // The bridge plugin mounted the browser tool set on the real registry.
     const tools = ctx.get('tools') as ToolRegistry
+    expect(tools.get('browser_snapshot')).toBeUndefined()
+    const client = await connectReady(port)
     expect(tools.get('browser_snapshot')).toBeDefined()
     // High-privilege developer tools stay unregistered until a connected
     // extension advertises the capability.
@@ -377,7 +378,6 @@ describe('real Loader composition', () => {
 
     // Zero-config semantics: loopback connections need no token (the
     // non-loopback token gate is covered by server.spec overrides).
-    const client = await connectReady(port)
     expect(client.frames.find((f) => f.t === 'hello.ok')).toEqual({
       t: 'hello.ok',
       // `devTools` is the host's offer; the extension's own hello decides
@@ -428,6 +428,62 @@ describe('real Loader composition', () => {
     const ack = capabilityClient.frames.find((frame) => frame.t === 'hello.ok')
     expect(ack).toMatchObject({ caps: { devTools: { version: 1 } } })
 
+    const requests: GenerateOptions[] = []
+    ctx.on('llm/stream', async function* (request) {
+      requests.push(request)
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'OK' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })
+    const sessionId = SessionId('toggle-browser')
+    const agent = await ctx.agentLoop.create(sessionId, { provider: 'test', model: 'test' })
+    const step = async (text: string) => {
+      agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'human' } }))
+      await agent.whenIdle()
+      return requests.at(-1)!
+    }
+    send(capabilityClient.ws, {
+      t: 'rpc', id: 'page', method: BRIDGE_INJECT_BROWSER_SNAPSHOT_METHOD,
+      payload: { sessionId, snapshot: 'previous-page-secret' },
+    })
+    await waitFor(() => capabilityClient.frames.some(frame => frame.t === 'rpc.result' && frame.id === 'page'))
+    const first = await step('First turn')
+    expect(first.tools?.some(tool => tool.name === 'browser_console_eval')).toBe(true)
+    expect(JSON.stringify(first.messages)).toContain('previous-page-secret')
+
+    const base = { textOnly: true as const, snapshotMaxChars: 32_000, maxInteractiveItems: 60 }
+    send(capabilityClient.ws, { t: 'caps.update', caps: { ...base, pageContent: false } })
+    await waitFor(() => tools.get('browser_snapshot') === undefined)
+    expect(tools.get('browser_upload')).toBeUndefined()
+    expect(tools.get('browser_console_eval')).toBeUndefined()
+    const off = await step('Second turn')
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(off)).not.toMatch(/browser_(devtools|console|upload|snapshot|get_text|screenshot)|previous-page-secret|keystrokes|"trusted"/)
+    expect(JSON.stringify(off.messages)).toContain('First turn')
+    expect(off.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(8)
+
+    send(capabilityClient.ws, { t: 'caps.update', caps: base })
+    await waitFor(() => tools.get('browser_snapshot') !== undefined)
+    const read = await step('Third turn')
+    expect(JSON.stringify(read.messages)).toContain('Use browser_snapshot')
+    expect(JSON.stringify(read)).not.toMatch(/browser_(devtools|console|upload)|keystrokes|"trusted"/)
+    expect(read.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(11)
+
+    send(capabilityClient.ws, { t: 'caps.update', caps: { ...base, devTools: { version: 1 } } })
+    await waitFor(() => tools.get('browser_console_eval') !== undefined)
+    const restored = await step('Fourth turn')
+    expect(requests).toHaveLength(4)
+    expect(restored.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(18)
+    expect(JSON.stringify(restored.messages).match(/Use browser_devtools_/g)).toHaveLength(1)
+    expect(JSON.stringify(restored.tools)).toContain('keystrokes')
+
+    send(capabilityClient.ws, { t: 'caps.update', caps: { ...base, pageContent: false, devTools: { version: 1 } } })
+    await waitFor(() => tools.get('browser_snapshot') === undefined)
+    const debug = await step('Fifth turn')
+    expect(debug.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(15)
+    expect(JSON.stringify(debug)).not.toMatch(/browser_(snapshot|get_text|screenshot)|previous-page-secret/)
+    expect(JSON.stringify(debug.messages).match(/Use browser_devtools_/g)).toHaveLength(1)
+
     // A reconnect without the capability retracts the whole group.
     const legacyClient = await connectReady(port)
     await waitFor(() => tools.get('browser_devtools_elements') === undefined)
@@ -440,7 +496,8 @@ describe('real Loader composition', () => {
   })
 
   it('unregisters the browser tools when the bridge fiber disposes (HMR safety)', { timeout: 60_000 }, async () => {
-    const { ctx, configPath } = await loadComposition()
+    const { ctx, configPath, port } = await loadComposition()
+    await connectReady(port)
     const tools = ctx.get('tools') as ToolRegistry
     expect(tools.get('browser_snapshot')).toBeDefined()
 

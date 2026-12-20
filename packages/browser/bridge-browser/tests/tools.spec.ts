@@ -26,7 +26,7 @@ describe('registerBrowserTools', () => {
 
   it('registers the grouped browser tool set', () => {
     const { ctx, bridge, registered } = makeHarness()
-    const disposers = registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const disposers = registerBrowserTools(ctx, bridge, { debuggerInput: true, toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
     expect(registered.map((r) => r.name).sort()).toEqual([...BROWSER_TOOL_NAMES].sort())
     expect(disposers.size).toBe(BROWSER_TOOL_NAMES.length)
     for (const dispose of disposers.values()) dispose()
@@ -205,7 +205,7 @@ describe('registerBrowserTools', () => {
 
   it('exposes optional frame routing on frame-local tools only', () => {
     const { ctx, bridge, registered } = makeHarness()
-    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 5_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    registerBrowserTools(ctx, bridge, { debuggerInput: true, toolTimeoutMs: 5_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
     const byName = new Map(registered.map((entry) => [entry.name, entry.definition]))
     for (const name of ['browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll', 'browser_get_text', 'browser_wait', 'browser_clipboard', 'browser_upload']) {
       const params = byName.get(name)!.parameters as { properties: { frame?: { type?: unknown } } }
@@ -219,7 +219,7 @@ describe('registerBrowserTools', () => {
 
   it('declares the input-layer tools and their payload schemas', () => {
     const { ctx, bridge, registered } = makeHarness()
-    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 5_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    registerBrowserTools(ctx, bridge, { debuggerInput: true, toolTimeoutMs: 5_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
     const byName = new Map(registered.map((entry) => [entry.name, entry.definition]))
     const clipboard = byName.get('browser_clipboard')!.parameters as {
       properties: Record<string, { type?: unknown; enum?: unknown[] }>
@@ -248,7 +248,7 @@ describe('registerBrowserTools', () => {
 
   it('validates upload paths on the host before dispatching', async () => {
     const { ctx, bridge, requestTool, registered } = makeHarness()
-    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    registerBrowserTools(ctx, bridge, { debuggerInput: true, toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
     const tool = registered.find((r) => r.name === 'browser_upload')!
     const exec = { signal: new AbortController().signal }
     const run = tool.definition.execute as (args: unknown, e: { signal: AbortSignal }) => Promise<unknown>

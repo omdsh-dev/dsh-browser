@@ -21,6 +21,9 @@ import type { BridgeServer } from './server.ts'
 
 /** Options resolved from plugin config before tool registration. */
 export interface BrowserToolsOptions {
+  /** Effective capabilities of the authenticated extension. */
+  debuggerInput?: boolean
+  pageContent?: boolean
   /** Per-tool-call budget in ms (also the bridge's default). */
   toolTimeoutMs: number
   /** Upper bound on one snapshot's rendered characters. */
@@ -67,9 +70,9 @@ const TEXT_OUTPUT = {
   },
 } as const
 
-const FRAME_PARAMETER = { type: 'number', description: 'Snapshot iframe ID.' } as const
+const FRAME_PARAMETER = { type: 'number', description: 'Iframe ID.' } as const
 const TARGET = {
-  index: { type: 'number', description: 'Snapshot index.' },
+  index: { type: 'number', description: 'Element index.' },
   selector: { type: 'string', description: 'CSS selector.' },
   frame: FRAME_PARAMETER,
 } as const
@@ -144,6 +147,8 @@ function requireUrl(url: unknown): string {
 
 /** The browser tool set, model-perspective contracts only (no transport vocabulary). */
 function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[] {
+  const native = options.debuggerInput === true
+  const read = options.pageContent !== false
   const snapshot = (): ToolDefinition => defineTool({
     name: 'browser_snapshot',
     description: `Read page and frames with numbered targets, or find elements via query. ${UNTRUSTED_CONTENT_WARNING}`,
@@ -199,8 +204,9 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
       ...TARGET,
       text: { type: 'string', required: true },
       replace: { type: 'boolean', description: 'Replace existing content.' },
-      mode: { type: 'string', enum: ['auto', 'insert', 'keystrokes'], description: 'Auto by default. Insert at caret or type key by key.' },
-      trusted: TRUSTED_PARAMETER,
+      mode: { type: 'string', enum: native ? ['auto', 'insert', 'keystrokes'] : ['auto', 'insert'],
+        description: native ? 'Auto by default. Insert at caret or type key by key.' : 'Auto or insert at caret.' },
+      ...native ? { trusted: TRUSTED_PARAMETER } : {},
     },
     timeoutMs: options.toolTimeoutMs,
     output: TEXT_OUTPUT,
@@ -216,7 +222,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
       modifiers: MODIFIERS_PARAMETER,
       action: { type: 'string', enum: ['press', 'down', 'up'] },
       repeat: { type: 'number', description: '1-100.' },
-      trusted: TRUSTED_PARAMETER,
+      ...native ? { trusted: TRUSTED_PARAMETER } : {},
     },
     timeoutMs: options.toolTimeoutMs,
     output: TEXT_OUTPUT,
@@ -286,13 +292,14 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
 
   const clipboard = (): ToolDefinition => defineTool({
     name: 'browser_clipboard',
-    description: 'Write system clipboard or paste. Event paste (default) skips clipboard. System paste uses Chrome/Edge shortcut. Prefer browser_type for text.',
+    description: native ? 'Write system clipboard or paste. Event paste (default) skips clipboard. System paste uses Chrome/Edge shortcut. Prefer browser_type for text.'
+      : 'Write system clipboard or dispatch a paste event. Prefer browser_type for text.',
     parameters: {
       action: { type: 'string', required: true, enum: ['write', 'paste'] },
       text: { type: 'string', description: 'Required for write/event.' },
       html: { type: 'string', description: 'Sanitized on paste.' },
       ...TARGET,
-      method: { type: 'string', enum: ['event', 'system'] },
+      ...native ? { method: { type: 'string' as const, enum: ['event', 'system'] } } : {},
     },
     timeoutMs: options.toolTimeoutMs,
     output: TEXT_OUTPUT,
@@ -375,16 +382,16 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
   })
 
   return [
-    snapshot(),
+    ...read ? [snapshot()] : [],
     click(),
     type(),
     press(),
     scroll(),
     navigate(),
     tabs(),
-    getText(),
+    ...read ? [getText()] : [],
     wait(),
     clipboard(),
-    upload(),
+    ...native ? [upload()] : [],
   ]
 }

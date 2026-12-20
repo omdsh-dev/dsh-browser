@@ -111,8 +111,8 @@ methods the bridge owns:
 
 The developer-tools group drives the controlled tab through the Chrome debugger protocol (`chrome.debugger`), so it can inspect and edit page elements and CSS, run JavaScript in the page's own context, and capture network traffic — including response bodies, which page-level interception cannot read reliably.
 
-- **Off by default**: developer-tools calls ask for approval until the user grants consent through Settings or the current side-panel session. The dialog offers allow once, trust this session, or deny. Session trust expires when the last panel closes or the worker restarts. The blanket **Allow unrestricted browser control** switch and the persistent origin allowlist never cover this group.
-- **Persistent consent**: **Allow developer tools** in Settings authorizes the group across panel sessions. Turning it off detaches the debugger and cancels in-flight devtools calls, including calls allowed by session trust. Navigation cancels pending approvals for the replaced document.
+- **Off by default**. Enable **Allow developer tools** in Settings on Chrome or Edge to expose this group, native input, system paste and file uploads. Unrestricted browser control and origin trust cannot enable them.
+- Saving changes updates the current connection. Turning the setting off cancels developer-tool calls, detaches the debugger and removes the corresponding tools and history from subsequent model requests. Your saved transcript stays intact.
 - **One debugger per tab**: Chrome and Edge refuse a second debugger, so the browser's own DevTools cannot stay open on the same tab while capture is attached. The tool result explains this and tells you to close DevTools on that tab.
 - **Data handling**: capture is in memory only, bounded to 200 requests and 500 console entries, and resets on attach and on every top-level navigation. `Authorization`, `Cookie`, `Set-Cookie`, and similar header values are shown as `[redacted]` unless a call explicitly opts in, and bodies of authentication-shaped URLs are redacted by default.
 - **Platform**: Chrome and Edge. The Firefox build does not request the `debugger` permission, so the host never registers the group there.
@@ -124,7 +124,7 @@ Chrome and Edge use `sidePanel`; Firefox uses `sidebar_action`. All builds reque
 ## Known limitations
 
 - Only one extension connection at a time. Background connection is opt-in and only claims an idle bridge. An explicit reconnect can take over; the replaced profile persists its yielded state across restarts.
-- Developer tools require Chrome/Edge 125+, a setting/session grant or per-call approval, and an available debugger connection. The browser shows its debugging banner while the connection remains attached, including during network capture.
+- Developer tools require Chrome/Edge 125+, the enabled developer tools setting, and an available debugger connection. The browser shows its debugging banner while the connection remains attached, including during network capture.
 - Tab affinity is global to that extension connection rather than per chat session.
 - Accessible cross-origin iframes are snapshotted and operated with stable `(frame, index)` addresses. Restricted or short-lived frames are reported as unavailable without failing the whole page snapshot.
 - No automatic token rotation.

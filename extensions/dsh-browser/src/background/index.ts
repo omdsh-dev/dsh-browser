@@ -108,8 +108,7 @@ export interface Settings {
   unrestrictedBrowserAccess: boolean
   /**
    * High-privilege developer tools (element/CSS debugging, page JavaScript,
-   * network capture). Off by default: while it is off every devtools call
-   * raises its own approval prompt, and the origin allowlist never covers it.
+   * network capture). Off by default. The origin allowlist cannot enable it.
    */
   allowDevTools: boolean
   /** Origins whose state-changing actions may run without another prompt. */
@@ -374,10 +373,12 @@ const debuggerBroker = createDebuggerBroker({
 
 /** Trusted input channel handed to the tool dispatcher. */
 const inputRuntime: InputRuntime = {
-  supported: devToolsCapability,
+  get supported() { return devToolsAllowed() },
   async run(tabId, operation) {
+    if (!devToolsAllowed()) throw new Error('Native input unavailable.')
     const lease = await debuggerBroker.acquire(tabId, 'input')
     try {
+      if (!devToolsAllowed()) throw new Error('Native input unavailable.')
       return await operation(lease.session)
     } finally {
       await lease.release()
@@ -392,9 +393,7 @@ const inputRuntime: InputRuntime = {
  */
 const devTools = createDevToolsController({
   broker: debuggerBroker,
-  // Consent is enforced by the approval gate in `dispatchDevToolsTool`: with the
-  // setting off every call raises its own dialog, and unrelated switches never
-  // cover this group. The controller only owns capability and target policy.
+  // Disabled tools are rejected before dispatch, including stale host calls.
   resolveTarget: async (sessionId) => {
     const target = await resolveToolTab(sessionId)
     if ('ok' in target || target.id === undefined) return undefined
@@ -415,18 +414,12 @@ const pageSessionContexts = new PageSessionContextTracker({
 void chrome.storage.session.remove(LEGACY_RECENT_SESSION_STORAGE_KEY).catch(() => {})
 /** Ephemeral allowlist: cleared when the last side panel closes or this worker restarts. */
 const sessionTrustedActionOrigins = new Set<string>()
-/**
- * Ephemeral developer-tools grant for this panel lease. Set when the user
- * chooses "trust this session" on a devtools prompt; never persisted, and
- * never implied by the origin allowlist or unrestricted access.
- */
-let sessionDevToolsGrant = false
 /** Tool calls that are either withdrawable or completing an already-dispatched action. */
 interface ActiveToolCall {
   controller: AbortController
   tabId?: number
-  /** Tool name, so a revocation can target the developer-tools group only. */
   name: string
+  needsDebugger: boolean
   unrestrictedAccess: boolean
   committed: boolean
   revocationRequested: boolean
@@ -517,12 +510,21 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
   const updated = normalizeSettings({ ...settings, ...next })
   const revokesUnrestrictedAccess = settings.unrestrictedBrowserAccess && !updated.unrestrictedBrowserAccess
   const changesDevTools = typeof next.allowDevTools === 'boolean'
-  const revokesDevTools = changesDevTools && (settings.allowDevTools || sessionDevToolsGrant) && !updated.allowDevTools
+  const revokesDevTools = settings.allowDevTools && !updated.allowDevTools
   settings = updated
   if (!updated.persistentConnection) persistentConnectionActive = false
   if (tabAffinity.setAlwaysStay(!updated.askOnTabSwitch)) broadcastTabAffinity()
   if (!updated.unrestrictedBrowserAccess) unrestrictedAccessActive = false
-  if (revokesDevTools) sessionDevToolsGrant = false
+  if (!updated.allowDevTools) devToolsEnabled = false
+  if (updated.sharePageContent === 'off') pageSharingEnabled = false
+  if (revokesDevTools) cancelDevToolsCalls()
+  if (!pageSharingAllowed()) {
+    for (const refresh of activeFollowRefreshes.values()) refresh.controller.abort()
+    for (const call of activeToolCalls.values()) {
+      if (isPageRead(call.name)) call.controller.abort()
+    }
+  }
+  bridge?.updateCapabilities(browserCapabilities())
   syncSelectionWatch()
   let accessTransition: Promise<void> | undefined
   if (revokesUnrestrictedAccess) {
@@ -540,6 +542,7 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
   const persisted = updated
   const write = settingsPersistence.then(async () => {
     await accessTransition
+    if (revokesDevTools) await devTools.revoke()
     await chrome.storage.local.set({ [STORAGE_KEY]: persisted })
   })
   settingsPersistence = write.catch(() => {})
@@ -555,21 +558,15 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
     unrestrictedAccessActive = true
     syncSelectionWatch()
   }
-  if (changesDevTools) {
-    // Turning the allowance off is a revocation: detach the debugger and abort
-    // every in-flight devtools call so the capability cannot outlive the choice.
-    if (revokesDevTools) {
-      cancelDevToolsCalls()
-      await devTools.revoke()
-    } else if (updated.allowDevTools) {
-      devTools.resume()
-      await prewarmDevTools()
-    } else {
-      // Still off: nothing to prewarm, and no consent was granted.
-      devTools.resume()
-    }
-    broadcastDevToolsState()
+  if (persisted === settings) {
+    devToolsEnabled = persisted.allowDevTools
+    pageSharingEnabled = persisted.sharePageContent !== 'off'
+    syncSelectionWatch()
+    if (devToolsEnabled) devTools.resume()
+    bridge?.updateCapabilities(browserCapabilities())
+    if (changesDevTools && devToolsEnabled) await prewarmDevTools()
   }
+  if (changesDevTools) broadcastDevToolsState()
 }
 
 function normalizeSettings(candidate: Settings): Settings {
@@ -602,8 +599,12 @@ watchUiLocalePreference()
 
 /** Settings load is shared by every lazy connection trigger. */
 let settingsLoaded = false
+let devToolsEnabled = false
+let pageSharingEnabled = false
 const settingsReady = loadSettings().then((loaded) => {
   settings = loaded
+  devToolsEnabled = loaded.allowDevTools
+  pageSharingEnabled = loaded.sharePageContent !== 'off'
   persistentConnectionActive = loaded.persistentConnection
   unrestrictedAccessActive = loaded.unrestrictedBrowserAccess
   tabAffinity.setAlwaysStay(!loaded.askOnTabSwitch)
@@ -656,7 +657,7 @@ function postDevToolsState(port: chrome.runtime.Port): void {
     port.postMessage({
       type: 'devtools.status',
       supported: state.supported,
-      enabled: settingsLoaded && settings.allowDevTools,
+      enabled: devToolsAllowed(),
       attached: state.attached,
       ...(state.tabId === undefined ? {} : { tabId: state.tabId }),
       ...(state.error === undefined ? {} : { error: state.error }),
@@ -718,11 +719,11 @@ function resetSelectionDedupe(sources: readonly SelectionSource[]): void {
   }
 }
 
-/** Whether saved privacy settings currently allow page-selection capture. */
-function selectionSharingEnabled(): boolean {
+/** Whether the effective settings allow sharing page content, including selections. */
+function pageSharingAllowed(): boolean {
   // Until storage answers, `settings` still holds the defaults. Reporting the
   // default here would arm watchers for a user whose saved choice is `off`.
-  return settingsLoaded && (unrestrictedAccessEnabled() || settings.sharePageContent !== 'off')
+  return settingsLoaded && (unrestrictedAccessEnabled() || (pageSharingEnabled && settings.sharePageContent !== 'off'))
 }
 
 /** Whether unrestricted access is enabled and no earlier grant is still being revoked. */
@@ -730,18 +731,21 @@ function unrestrictedAccessEnabled(): boolean {
   return unrestrictedAccessActive && unrestrictedRevocation === undefined
 }
 
-/**
- * Whether the user has opted into developer tools without a per-call prompt.
- * The ephemeral session grant is applied by the approval gate instead, so this
- * reports only the persisted setting.
- */
+/** Effective only after the setting was successfully saved. */
 function devToolsAllowed(): boolean {
-  return settingsLoaded && settings.allowDevTools
+  return settingsLoaded && devToolsEnabled && settings.allowDevTools
+}
+
+function browserCapabilities(): Pick<BridgeCaps, 'pageContent' | 'devTools'> {
+  return {
+    pageContent: pageSharingAllowed(),
+    ...devToolsAllowed() ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {},
+  }
 }
 
 /** Page selections are captured only in a window with an open panel. */
 function selectionWatchEnabled(windowId: number): boolean {
-  return selectionSharingEnabled() && hasPanelInWindow(windowId)
+  return pageSharingAllowed() && hasPanelInWindow(windowId)
 }
 
 let selectionWatchArmed = false
@@ -759,7 +763,7 @@ let selectionWatchRevision = 0
  * `tabs.query` happened to resolve last.
  */
 function syncSelectionWatch(): void {
-  const anyEnabled = selectionSharingEnabled()
+  const anyEnabled = pageSharingAllowed()
     && [...panelPorts].some((port) => panelWindows.get(port) !== undefined)
   const wasArmed = selectionWatchArmed
   selectionWatchArmed = anyEnabled
@@ -1221,7 +1225,6 @@ async function authorizeToolCall(
   const gate = resolveApprovalGate({
     prompt,
     devToolsAllowed: devToolsAllowed(),
-    devToolsSessionGrant: sessionDevToolsGrant,
     unrestrictedAccess,
     coveredByTrustedOrigins: actionCoveredByTrustedOrigins(
       prompt,
@@ -1234,17 +1237,6 @@ async function authorizeToolCall(
   if (signal.aborted) return 'cancelled'
   if (result.status !== 'decision') return result.status
   const { decision } = result
-  if (prompt.devTools === true) {
-    // 授权持续到侧栏关闭、worker 终止或用户修改设置。
-    if (decision === 'trust-session') {
-      if (panelPorts.size === 0) return 'cancelled'
-      sessionDevToolsGrant = true
-      devTools.resume()
-      return 'approved'
-    }
-    if (decision === 'allow-once') devTools.resume()
-    return decision === 'allow-once' ? 'approved' : 'denied'
-  }
   if (decision === 'always-allow-reads' && prompt.kind === 'read') {
     await persistSettings({ sharePageContent: 'auto' })
     return 'approved'
@@ -1259,6 +1251,7 @@ async function authorizeToolCall(
 /** Capture the newly controlled tab and seed it into this session's next Agent step. */
 async function refreshFollowedPage(sessionId: string, tabId: number): Promise<void> {
   activeFollowRefreshes.get(sessionId)?.controller.abort()
+  if (!pageSharingAllowed()) return
   const controller = new AbortController()
   const unrestrictedAccess = unrestrictedAccessEnabled()
   let settle!: () => void
@@ -1285,7 +1278,7 @@ async function refreshFollowedPage(sessionId: string, tabId: number): Promise<vo
       () => target.id !== undefined && tabAffinity.allowsTarget(target.id, sessionId),
       { unrestrictedAccess },
     )
-    if (!answer.ok || controller.signal.aborted || !tabAffinity.allowsTarget(tabId, sessionId)) return
+    if (!answer.ok || !pageSharingAllowed() || controller.signal.aborted || !tabAffinity.allowsTarget(tabId, sessionId)) return
     if (typeof answer.result !== 'object' || answer.result === null) return
     const snapshot = (answer.result as { text?: unknown }).text
     if (typeof snapshot !== 'string' || snapshot.trim() === '') return
@@ -1464,6 +1457,10 @@ async function pushBudgetToControlledTab(negotiated: BridgeCaps): Promise<void> 
   }
 }
 
+function isPageRead(name: string): boolean {
+  return name === 'browser_snapshot' || name === 'browser_get_text' || name === 'browser_screenshot'
+}
+
 /** Route one tool.call frame to the user-approved controlled tab. */
 function routeToolCall(call: ToolCall): void {
   if (bridge === null) return
@@ -1471,7 +1468,10 @@ function routeToolCall(call: ToolCall): void {
   const controller = new AbortController()
   const unrestrictedAccess = unrestrictedAccessEnabled()
   let settle!: () => void
+  const needsDebugger = isDevToolsTool(call.name) || call.name === 'browser_upload'
+    || call.args.trusted === true || call.args.method === 'system' || call.args.mode === 'keystrokes'
   const activeCall: ActiveToolCall = {
+    needsDebugger,
     controller,
     name: call.name,
     unrestrictedAccess,
@@ -1495,7 +1495,7 @@ function routeToolCall(call: ToolCall): void {
   const budget = caps === null
     ? undefined
     : { maxItems: caps.maxInteractiveItems, maxChars: caps.snapshotMaxChars }
-  const sharePageContent = unrestrictedAccess ? 'auto' : settings.sharePageContent
+  const sharePageContent = unrestrictedAccess ? 'auto' : pageSharingEnabled ? settings.sharePageContent : 'off'
   const managementDispatch = async (): Promise<ToolAnswer> => {
     await affinityReady
     const affinity = tabAffinity.snapshot()
@@ -1526,7 +1526,10 @@ function routeToolCall(call: ToolCall): void {
       },
     )
   }
-  void (isTabManagementTool(call.name)
+  const disabled = (needsDebugger && !devToolsAllowed()) || (isPageRead(call.name) && !pageSharingAllowed())
+  void (disabled
+    ? Promise.resolve<ToolAnswer>({ ok: false, error: { code: 'action-failed', message: 'Capability disabled.' } })
+    : isTabManagementTool(call.name)
     ? managementDispatch()
     : isDevToolsTool(call.name)
     ? dispatchDevToolsTool(call, controller.signal)
@@ -1641,6 +1644,7 @@ async function dispatchDevToolsTool(call: ToolCall, signal: AbortSignal): Promis
   }
   try {
     const validate = async (executionTarget: { tabId: number }): Promise<void> => {
+      if (!devToolsAllowed()) throw new Error('Capability disabled.')
       if (signal.aborted) throw new Error('The developer-tools call was cancelled.')
       const current = await resolveToolTab(call.sessionId)
       if ('ok' in current || current.id !== target.id || executionTarget.tabId !== target.id) {
@@ -1673,7 +1677,7 @@ function devToolsCancelled(): ToolAnswer {
 /** Abort every in-flight developer-tools call (setting revoked). */
 function cancelDevToolsCalls(tabId?: number): void {
   for (const call of activeToolCalls.values()) {
-    if (isDevToolsTool(call.name) && !call.committed && (tabId === undefined || call.tabId === tabId)) {
+    if (call.needsDebugger && !call.committed && (tabId === undefined || call.tabId === tabId)) {
       call.controller.abort()
     }
   }
@@ -1687,7 +1691,7 @@ function cancelDevToolsCalls(tabId?: number): void {
 async function prewarmDevTools(): Promise<void> {
   await affinityReady
   const target = await resolveToolTab()
-  if ('ok' in target || target.id === undefined) return
+  if (!devToolsAllowed() || 'ok' in target || target.id === undefined) return
   await devTools.prewarm(target.id).catch(() => {
     // Attach is lazy by design: a tab that cannot be debugged right now only
     // surfaces an error when a devtools call actually needs it.
@@ -1845,12 +1849,7 @@ async function startBridge(explicit = false): Promise<void> {
         broadcastStatus()
         void pushBudgetToControlledTab(negotiated)
       },
-    }, probeBridge, hasConnectionLease, {
-      // Advertised as soon as the platform can serve it, so the host registers
-      // the developer-tools group; the user's setting and per-call approval
-      // still gate every one of those calls.
-      ...devToolsCapability ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {},
-    })
+    }, probeBridge, hasConnectionLease, browserCapabilities())
     bridge = client
     rpc = createRpc(client)
   }
@@ -2355,7 +2354,6 @@ chrome.runtime.onConnect.addListener((port) => {
     }
     syncSelectionWatch()
     if (panelPorts.size === 0) {
-      sessionDevToolsGrant = false
       cancelDevToolsCalls()
       if (!persistentConnectionActive) {
         bridgeStartRevision += 1
