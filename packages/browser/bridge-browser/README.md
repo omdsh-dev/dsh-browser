@@ -116,7 +116,9 @@ Clicks, text entry, and scrolling run in the selected document, including cross-
 
 Chrome and Edge advertise this group only when **Allow developer tools** is enabled. It also controls native input, system paste and file uploads. Firefox does not advertise debugger support. Unrestricted browser control and origin trust cannot enable it.
 
-The authenticated extension replaces its capabilities via `caps.update` without reconnecting. With page sharing off, the host omits snapshots, text extraction, screenshots and injected page context. Unrestricted control implies automatic page sharing. Each model request uses current schemas and instructions, filtering obsolete declarations, calls and results without editing the session log.
+The authenticated extension replaces its capabilities via `caps.update` without reconnecting. With page sharing off, the host omits snapshots, text extraction, screenshots and injected page context. Unrestricted control implies automatic page sharing. The saved session log stays intact.
+
+When developer tools are disabled, subsequent model requests omit their schemas, calls and arguments. If page sharing remains enabled, successful text results are quoted as untrusted historical data with follow-up hints removed. Execution errors are reduced to a failure notice. With both permissions off, those results are withheld too. Re-enabling tools restores their original call and result pairs without executing them again.
 
 | Tool | Purpose |
 |---|---|
