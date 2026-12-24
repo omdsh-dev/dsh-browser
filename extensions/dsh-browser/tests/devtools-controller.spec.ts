@@ -113,10 +113,10 @@ describe('developer-tools controller', () => {
     for (const url of ['chrome://extensions/', 'chrome-untrusted://frame', 'devtools://devtools/bundled/x.html']) {
       h.setTargetUrl(url)
       await expect(h.controller.handle('browser_console_logs', {})).rejects.toThrow(/chrome\.debugger refuses/)
-      // Enabling the switch on an internal page is not an error: prewarm has
-      // nothing to attach and must not leave a failure pinned in the panel.
+      // Enabling the switch must not attach, including on an internal page.
       await expect(h.controller.prewarm(42)).resolves.toBeUndefined()
       expect(h.controller.state().error).toBeUndefined()
+      expect(h.controller.state().attached).toBe(false)
     }
     // The refusal never reached the debugger API.
     expect(h.attach).not.toHaveBeenCalled()
@@ -149,7 +149,7 @@ describe('developer-tools controller', () => {
     h.setAttachError(undefined)
     await h.controller.handle('browser_console_logs', {})
     expect(h.controller.state().error).toBeUndefined()
-    expect(h.controller.state().attached).toBe(true)
+    expect(h.controller.state().attached).toBe(false)
 
     // An internal page reports its own reason, and clearing it clears the note.
     await h.controller.detachAll()
@@ -404,12 +404,37 @@ describe('developer-tools controller', () => {
     await expect(h.controller.handle('browser_console_logs', {})).resolves.toBeTruthy()
   })
 
-  it('prewarms a debuggable controlled tab', async () => {
+  it('does not attach when the allowance is enabled', async () => {
     const h = harness()
     defaultDebuggerHandlers(h)
     await h.controller.prewarm(42)
-    expect(h.attach).toHaveBeenCalledTimes(1)
+    expect(h.attach).not.toHaveBeenCalled()
+    expect(h.controller.state().attached).toBe(false)
+  })
+
+  it('detaches after a call and skips Runtime for a selector lookup', async () => {
+    const h = harness()
+    defaultDebuggerHandlers(h)
+    await h.controller.handle('browser_devtools_elements', { selector: '#main' })
+    expect(h.commands.map((command) => command[0])).toContain('DOM.enable')
+    expect(h.commands.map((command) => command[0])).toContain('CSS.enable')
+    expect(h.commands.map((command) => command[0])).not.toContain('Runtime.enable')
+    expect(h.commands.map((command) => command[0])).not.toContain('Network.enable')
+    expect(h.detach).toHaveBeenCalled()
+    expect(h.controller.state().attached).toBe(false)
+
+    await h.controller.handle('browser_console_logs', {})
+    expect(h.commands.map((command) => command[0])).toContain('Runtime.enable')
+    expect(h.controller.state().attached).toBe(false)
+  })
+
+  it('keeps the debugger attached while network capture is running', async () => {
+    const h = harness()
+    defaultDebuggerHandlers(h)
+    await h.controller.handle('browser_devtools_network', { action: 'start' })
     expect(h.controller.state().attached).toBe(true)
+    await h.controller.handle('browser_devtools_network', { action: 'stop' })
+    expect(h.controller.state().attached).toBe(false)
   })
 
   it('rejects an unknown operation', async () => {

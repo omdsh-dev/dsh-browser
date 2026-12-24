@@ -66,6 +66,7 @@ function mockChrome(options: {
   tabRemove?: (tabId: number) => Promise<void>
   tabSendMessage?: (tabId: number, message: unknown) => Promise<unknown>
   executeScript?: () => Promise<unknown>
+  debuggerApi?: boolean
 } = {}) {
   const onConnect = chromeEvent<[chrome.runtime.Port]>()
   const onAlarm = chromeEvent<[chrome.alarms.Alarm]>()
@@ -126,6 +127,12 @@ function mockChrome(options: {
     scripting: {
       executeScript: vi.fn(options.executeScript ?? (async () => [])),
     },
+    ...(options.debuggerApi === true ? {
+      debugger: {
+        attach: vi.fn(async () => {}),
+        sendCommand: vi.fn(async () => ({})),
+      },
+    } : {}),
     windows: {
       WINDOW_ID_NONE: -1,
       onFocusChanged: chromeEvent<[number]>(),
@@ -345,6 +352,41 @@ describe('background bridge lifecycle', () => {
     expect(chrome.storage.local.set).toHaveBeenCalledTimes(2)
     expect(FakeWebSocket.instances).toHaveLength(1)
     expect(socket.readyState).toBe(FakeWebSocket.OPEN)
+  })
+
+  it('withdraws developer tools from the bridge hello when the setting turns off', async () => {
+    const chromeMock = mockChrome({
+      debuggerApi: true,
+      localGet: async () => ({
+        dshSettings: { bridgeUrl: 'wss://bridge.example/ext/bridge', allowDevTools: true },
+      }),
+    })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const first = FakeWebSocket.instances[0]!
+    first.open()
+    await vi.waitFor(() => { expect(first.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
+    expect(first.sent[0]).toMatchObject({ caps: { devTools: { version: 1 } } })
+    first.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60, devTools: { version: 1 } },
+    })
+
+    panel.onMessage.emit({
+      type: 'settings',
+      id: 'settings-devtools-off',
+      settings: { allowDevTools: false },
+    })
+    await vi.waitFor(() => { expect(FakeWebSocket.instances.length).toBeGreaterThan(1) })
+    const next = FakeWebSocket.instances.at(-1)!
+    next.open()
+    await vi.waitFor(() => { expect(next.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
+    const hello = next.sent.find((frame) => (frame as { t?: string }).t === 'hello') as { caps: Record<string, unknown> }
+    expect(hello.caps.devTools).toBeUndefined()
   })
 
   it('reports a settings persistence failure to the requesting panel', async () => {

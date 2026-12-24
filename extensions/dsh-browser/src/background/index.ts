@@ -108,8 +108,8 @@ export interface Settings {
   unrestrictedBrowserAccess: boolean
   /**
    * High-privilege developer tools (element/CSS debugging, page JavaScript,
-   * network capture). Off by default: while it is off every devtools call
-   * raises its own approval prompt, and the origin allowlist never covers it.
+   * network capture). Off by default: while it is off the extension does not
+   * advertise the group, so the model is not offered those tools.
    */
   allowDevTools: boolean
   /** Origins whose state-changing actions may run without another prompt. */
@@ -562,10 +562,10 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
       cancelDevToolsCalls()
       await devTools.revoke()
     } else if (updated.allowDevTools) {
+      // The switch offers the tools. Attaching now would enable Runtime on the
+      // page before any call, so the debugger waits for the first call.
       devTools.resume()
-      await prewarmDevTools()
     } else {
-      // Still off: nothing to prewarm, and no consent was granted.
       devTools.resume()
     }
     broadcastDevToolsState()
@@ -737,6 +737,11 @@ function unrestrictedAccessEnabled(): boolean {
  */
 function devToolsAllowed(): boolean {
   return settingsLoaded && settings.allowDevTools
+}
+
+/** Developer-tools claim sent in `hello`. Absent while the setting is off. */
+function bridgeDevToolsCaps(): Pick<BridgeCaps, 'devTools'> {
+  return settings.allowDevTools && devToolsCapability ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {}
 }
 
 /** Page selections are captured only in a window with an open panel. */
@@ -1624,6 +1629,17 @@ function cancelToolCall(id: string): void {
  */
 async function dispatchDevToolsTool(call: ToolCall, signal: AbortSignal): Promise<ToolAnswer> {
   if (signal.aborted) return devToolsCancelled()
+  // A stale tool list can still deliver a call after the setting turns off.
+  // Refuse it instead of prompting, because the model should not see the group.
+  if (!devToolsAllowed()) {
+    return {
+      ok: false,
+      error: {
+        code: 'action-failed',
+        message: 'Developer tools are disabled in Settings. Enable Allow developer tools to offer these tools to the model.',
+      },
+    }
+  }
   const target = await resolveToolTab(call.sessionId)
   if ('ok' in target) return target
   const activeCall = activeToolCalls.get(call.id)
@@ -1677,21 +1693,6 @@ function cancelDevToolsCalls(tabId?: number): void {
       call.controller.abort()
     }
   }
-}
-
-/**
- * Attach the debugger to the controlled tab as soon as the user enables the
- * allowance, so network capture sees traffic from the start instead of only
- * after the first devtools call.
- */
-async function prewarmDevTools(): Promise<void> {
-  await affinityReady
-  const target = await resolveToolTab()
-  if ('ok' in target || target.id === undefined) return
-  await devTools.prewarm(target.id).catch(() => {
-    // Attach is lazy by design: a tab that cannot be debugged right now only
-    // surfaces an error when a devtools call actually needs it.
-  })
 }
 
 function approvalFailureMessage(prompt: ApprovalPrompt, authorization: Exclude<ApprovalAuthorization, 'approved'>): string {
@@ -1846,10 +1847,9 @@ async function startBridge(explicit = false): Promise<void> {
         void pushBudgetToControlledTab(negotiated)
       },
     }, probeBridge, hasConnectionLease, {
-      // Advertised as soon as the platform can serve it, so the host registers
-      // the developer-tools group; the user's setting and per-call approval
-      // still gate every one of those calls.
-      ...devToolsCapability ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {},
+      // Advertised only while the platform can serve the group and the user
+      // has turned Allow developer tools on. The host then registers the tools.
+      ...bridgeDevToolsCaps(),
     })
     bridge = client
     rpc = createRpc(client)
@@ -2057,10 +2057,13 @@ chrome.runtime.onConnect.addListener((port) => {
         void settingsReady.then(async () => {
           try {
             const previousConnection = { bridgeUrl: settings.bridgeUrl, token: settings.token, persistentConnection: persistentConnectionActive }
+            const previousDevTools = settings.allowDevTools
             await persistSettings(settingsMsg.settings)
             const connectionChanged = settings.bridgeUrl !== previousConnection.bridgeUrl
               || settings.token !== previousConnection.token
             const modeChanged = persistentConnectionActive !== previousConnection.persistentConnection
+            const devToolsAdvertisementChanged = settings.allowDevTools !== previousDevTools
+            if (devToolsAdvertisementChanged) bridge?.setCapabilities(bridgeDevToolsCaps())
             if (connectionChanged || modeChanged) {
               // An explicit address supersedes a confirmed miss from this lease.
               discoveryLatch = 'idle'
@@ -2076,7 +2079,7 @@ chrome.runtime.onConnect.addListener((port) => {
             }
             if (hasConnectionLease()) {
               armBridgeKeepalive()
-              if (connectionChanged || settingsMsg.reconnect === true || (modeChanged && bridge?.state !== 'connected')) {
+              if (connectionChanged || devToolsAdvertisementChanged || settingsMsg.reconnect === true || (modeChanged && bridge?.state !== 'connected')) {
                 await startBridge(settingsMsg.reconnect === true)
               }
               broadcastStatus()
