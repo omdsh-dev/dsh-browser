@@ -4,28 +4,26 @@
 
 dsh 的**浏览器操作端**：让模型直接读取并操作你在浏览器里打开的页面——抓取内容、点击元素、填写表单、滚动与导航，全部在真实页面执行、登录态保留。侧边栏面板是与模型对话的入口。
 
-浏览器页面以结构化文本和带编号的交互元素清单呈现。`browser_screenshot` 也可经批准后截取受控页面的可视区域。DSH 宿主声明图片能力时，侧栏接收 PNG、JPEG、WebP 和 GIF，并渲染会话中的持久图片附件。
+浏览器页面以结构化文本和带编号的交互元素清单呈现，每个控件保留稳定的 ref。`browser_screenshot` 也可经批准后截取受控页面的可视区域，截图不能代替这些 ref。DSH 宿主声明图片能力时，侧栏接收 PNG、JPEG、WebP 和 GIF，并渲染会话中的持久图片附件。
 
 ## 模型能做什么
 
 | 能力 | 动作 | 说明 |
 |---|---|---|
-| 读取页面 | `browser_snapshot` | 标题/URL/正文/编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`frame` 单读 iframe，`query` 定位任意元素并给出选择器 |
+| 读取页面 | `browser_snapshot` | 标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`frame` 单读 iframe，`query` 定位任意元素并给出 ref 和选择器 |
 | 截取可视区域 | `browser_screenshot` | 捕获可见像素，不遮盖字段；除非启用了完全控制，否则需要截图审批 |
-| 点击 | `browser_click` | 按编号或选择器点击、双击；支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 输入文本，`replace` 清空重填；`mode` 选择光标插入或逐字符按键 |
-| 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键 |
+| 点击 | `browser_click` | 按 ref 或选择器点击、双击；支持鼠标按键和修饰键 |
+| 文本 | `browser_type` | 按 ref 输入文本，`replace` 或 `clear` 清空重填；`submit` 随后按下 Enter；`mode` 选择光标插入或逐字符按键 |
+| 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键；可选 ref 会先聚焦目标 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 / 文件 | `browser_clipboard` / `browser_upload` | 写入或粘贴文本与富文本；把本机文件附加到 file input |
-| 导航 | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | 受控标签页内跳转，或新开标签页并跟随 |
-| 列出标签页 | `browser_list_tabs` | 列出可访问标签页的稳定 ID、标题、URL 和活动/受控状态 |
-| 跟随标签页 | `browser_follow_tab` | 将后续浏览器工具绑定到已列出的标签页；默认后台，`activate: true` 才切前台 |
-| 关闭标签页 | `browser_close_tab` | 关闭已列出的标签页 |
+| 导航 | `browser_navigate` | `action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload`。 |
+| 标签页 | `browser_tabs` | `action=list` 列出标签页。`open` 用 `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭。 |
 | 读区域 | `browser_get_text` | 懒加载内容 / 局部文本 |
 | 等待 | `browser_wait` | 页面加载与渲染稳定检测 |
 | 查看元素与 CSS | `browser_devtools_elements` / `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | 高权限：计算样式、盒模型、命中规则，并可现场修改 CSS 与属性来调试 |
 | 执行页面 JS | `browser_console_eval` / `browser_console_logs` | 高权限：在页面自身上下文执行代码，并读取记录的控制台输出 |
-| 网络抓包 | `browser_devtools_network` / `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | 高权限：已捕获请求列表、单条详情与正文（凭据类请求头默认脱敏） |
+| 网络抓包 | `browser_devtools_network` | 需开发者工具授权。`action` 支持 `start`、`stop`、`status`、`list`、`get`、`body`。用 `list` 返回的 `index` 查询详情或正文。凭据请求头和疑似认证正文默认脱敏。 |
 | 飞书文档 | `browser_feishu` | 需显式开启。默认关闭，关闭时这个工具不会加载。按 Markdown 读写文档，并编辑表格。 |
 | 图片对话 | `session.prompt` / `session.attachment` | 按宿主能力启用图片选择、纯图片发送和持久历史预览 |
 | 引用你划选的内容 | 侧栏输入框 | 你在页面里选中的文字会变成输入框里的引用，随下一条消息一起发送 |
@@ -86,8 +84,8 @@ pnpm --filter dsh-browser-extension run test
 
 开发者工具组通过 Chrome 调试协议（`chrome.debugger`）驱动受控标签页，因此可以查看并修改页面元素与 CSS、在页面自身上下文执行 JavaScript、以及抓取网络请求（含页面层拦截拿不可靠的响应正文）。
 
-- **默认关闭**：用户通过设置或当前侧栏会话授权之前，开发者工具调用会请求审批。弹窗提供仅允许一次、本次会话信任、拒绝。最后一个侧栏关闭或 worker 重启后，会话信任失效。**允许模型完全控制浏览器**开关与持久化 origin 白名单都不覆盖这一组。
-- **持久授权**：设置里的**允许开发者工具**跨侧栏会话授权这一组工具。关闭设置会断开调试器并取消进行中的开发者工具调用，包括通过会话信任允许的调用。页面导航会取消旧文档尚未完成的审批。
+- **默认关闭**。在 Chrome 或 Edge 设置中开启**允许开发者工具**，模型才能使用这组工具、原生输入、系统粘贴和文件上传。完全控制浏览器和站点白名单不会开启这些能力。
+- 保存后当前连接立即更新，且不会提前附加调试器；单次调用只启用所需调试域并在结束后断开，网络抓包进行中除外。关闭后会取消开发者工具调用并断开调试器。模型不再看到相关工具和调用参数，但在页面共享仍开启时可以继续分析之前获得的文本结果。两项权限都关闭时，这些结果也会对模型隐藏。已保存的聊天记录保持不变。
 - **每个标签页只允许一个调试器**：Chrome 和 Edge 会拒绝第二个调试器，因此附加期间浏览器自带的开发者工具无法在同一标签页打开。工具返回会说明原因并提示先关闭该标签页的 DevTools。
 - **数据处理**：抓包只存在内存中，上限为 200 条请求与 500 条控制台记录，附加时与每次顶层导航时都会重置。`Authorization`、`Cookie`、`Set-Cookie` 等请求头默认显示为 `[redacted]`，除非某次调用显式选择；疑似认证 URL 的正文默认脱敏。
 - **平台**：Chrome 和 Edge。Firefox 构建不申请 `debugger` 权限，因此宿主也不会在该平台注册这一组工具。
@@ -98,12 +96,12 @@ pnpm --filter dsh-browser-extension run test
 
 ## 权限说明
 
-Chrome 和 Edge 使用 `sidePanel`，Firefox 使用 `sidebar_action`。各版本都申请 `storage`（设置与最近会话）、`notifications`（可选的审批提醒）、`tabs` + `activeTab` + `scripting`（观察切页并向受控标签页注入脚本）、`webNavigation`（将操作绑定到 frame 文档）、`alarms`（后台保活）和 `<all_urls>` 主机权限。内容脚本在 HTTP(S) 页面运行。Chrome/Edge 构建还申请用于真实输入和开发者工具的 `debugger`，以及用于剪贴板操作的 `clipboardWrite` 和 `offscreen`。Firefox AMO manifest 声明了发送给用户配置的 dsh/模型服务的浏览活动、网页内容与操作、对话内容。显式返回助手页面或调用 `browser_follow_tab { activate: true }` 可以激活标签页；手动切换标签页需要确认控制权交接。
+Chrome 和 Edge 使用 `sidePanel`，Firefox 使用 `sidebar_action`。各版本都申请 `storage`（设置与最近会话）、`notifications`（可选的审批提醒）、`tabs` + `activeTab` + `scripting`（观察切页并向受控标签页注入脚本）、`webNavigation`（将操作绑定到 frame 文档）、`alarms`（后台保活）和 `<all_urls>` 主机权限。内容脚本在 HTTP(S) 页面运行。Chrome/Edge 构建还申请用于真实输入和开发者工具的 `debugger`，以及用于剪贴板操作的 `clipboardWrite` 和 `offscreen`。Firefox AMO manifest 声明了发送给用户配置的 dsh/模型服务的浏览活动、网页内容与操作、对话内容。显式返回助手页面或调用 `browser_tabs { action: "follow", tabId, activate: true }` 可以激活标签页；手动切换标签页需要确认控制权交接。
 
 ## 已知限制
 
 - 同时只有一个扩展连接桥。后台连接需要用户开启，并且只接入空闲服务。用户可以点击重新连接主动接管，被替换的 Profile 会跨浏览器重启保存让出连接的状态。
-- 开发者工具需要 Chrome/Edge 125 以上、设置或会话授权或逐次审批，以及可用的调试连接。连接保持期间会显示浏览器的调试提示，包括网络抓包期间。
+- 开发者工具需要 Chrome/Edge 125 以上、开启允许开发者工具，以及可用的调试连接。连接保持期间会显示浏览器的调试提示，包括网络抓包期间。
 - 标签页绑定属于整个扩展连接，而不是单个对话会话。
 - 可访问的跨源 iframe 会进入快照，并通过稳定的 `(frame, index)` 地址执行操作；受保护或已销毁的 frame 会标记为不可访问，不影响整页快照。
 - 令牌无自动轮换。

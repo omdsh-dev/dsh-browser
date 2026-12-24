@@ -44,6 +44,12 @@ export const BRIDGE_INJECT_BROWSER_SNAPSHOT_METHOD = 'bridge.injectBrowserSnapsh
 /** Internal RPC used by the panel to permanently delete one session's durable storage. */
 export const BRIDGE_SESSION_PURGE_METHOD = 'bridge.session.purge'
 
+/** Local Web route the DSH composer uses to list pages the connected extension can read. */
+export const BRIDGE_BROWSER_PAGES_PATH = '/ext/browser-pages'
+
+/** Local Web route the DSH composer uses to read one page the user named with `@`. */
+export const BRIDGE_BROWSER_READ_PATH = '/ext/browser-read'
+
 /** Seconds a fresh socket may take to present `hello` before it is closed. */
 export const HELLO_TIMEOUT_MS = 5_000
 
@@ -101,6 +107,8 @@ export interface BridgeCaps {
   devTools?: DevToolsCaps
   /** Present only when the connected extension has turned Feishu tools on. */
   feishu?: FeishuCaps
+  /** Effective page sharing. Older clients omit this field. */
+  pageContent?: boolean
 }
 
 /**
@@ -135,7 +143,7 @@ const FEISHU_TOOL_ALIASES = [
 ] as const
 
 /**
- * The developer-tools group's wire action names (tool name == action name).
+ * Developer-tools wire operations. The model uses one tool for all network actions.
  * Registered only while the connected extension advertises `caps.devTools`.
  */
 export const DEVTOOLS_TOOL_NAMES = [
@@ -154,6 +162,7 @@ export const DEVTOOLS_TOOL_NAMES = [
 export type ClientFrame =
   /** First frame, within HELLO_TIMEOUT_MS of socket open. */
   | { t: 'hello'; token: string; caps: BridgeCaps }
+  | { t: 'caps.update'; caps: BridgeCaps }
   /** Unary call projected by the active dsh Host adapter. */
   | { t: 'rpc'; id: string; method: string; payload: unknown }
   /** Answer or cancel a pending Host interaction waterfall. */
@@ -163,6 +172,12 @@ export type ClientFrame =
   | { t: 'tool.result'; id: string; ok: false; error: ToolError }
   /** Liveness reply. */
   | { t: 'pong' }
+  /** Answer to a composer request for readable browser pages. */
+  | { t: 'browser.pages.result'; id: string; ok: true; tabs: unknown }
+  | { t: 'browser.pages.result'; id: string; ok: false; error: { code: string; message: string } }
+  /** Answer to a composer request to read one named browser page. */
+  | { t: 'browser.read.result'; id: string; ok: true }
+  | { t: 'browser.read.result'; id: string; ok: false; error: { code: string; message: string } }
 
 /** Frames sent by the bridge plugin to the extension. */
 export type ServerFrame =
@@ -182,6 +197,10 @@ export type ServerFrame =
   | { t: 'tool.cancel'; id: string }
   /** Liveness probe. */
   | { t: 'ping' }
+  /** Ask the connected extension which pages the composer `@` menu may offer. */
+  | { t: 'browser.pages'; id: string }
+  /** Ask the connected extension to read one page the user named in the composer. */
+  | { t: 'browser.read'; id: string; sessionId: string; tabId: number }
   /** Fatal connection error; the client should re-authenticate. */
   | { t: 'error'; code: string; message: string }
 
@@ -204,6 +223,8 @@ export function isServerFrame(frame: BridgeFrame): frame is ServerFrame {
     || frame.t === 'tool.cancel'
     || frame.t === 'ping'
     || frame.t === 'error'
+    || frame.t === 'browser.pages'
+    || frame.t === 'browser.read'
 }
 
 /**
@@ -222,6 +243,8 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
   const frame = value as Record<string, unknown>
   if (typeof frame.t !== 'string') return undefined
   switch (frame.t) {
+    case 'caps.update':
+      return isCaps(frame.caps) ? { t: 'caps.update', caps: frame.caps } : undefined
     case 'hello':
       return typeof frame.token === 'string'
         && isCaps(frame.caps)
@@ -245,6 +268,30 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
         : undefined
     case 'pong':
       return { t: 'pong' }
+    case 'browser.pages':
+      return typeof frame.id === 'string' && frame.id !== ''
+        ? { t: 'browser.pages', id: frame.id }
+        : undefined
+    case 'browser.read':
+      return typeof frame.id === 'string' && frame.id !== ''
+        && typeof frame.sessionId === 'string' && frame.sessionId.trim() !== ''
+        && typeof frame.tabId === 'number' && Number.isSafeInteger(frame.tabId) && frame.tabId >= 0
+        ? { t: 'browser.read', id: frame.id, sessionId: frame.sessionId, tabId: frame.tabId }
+        : undefined
+    case 'browser.pages.result':
+      if (typeof frame.id !== 'string') return undefined
+      if (frame.ok === true && 'tabs' in frame) {
+        return { t: 'browser.pages.result', id: frame.id, ok: true, tabs: frame.tabs }
+      }
+      return isWireError(frame.error)
+        ? { t: 'browser.pages.result', id: frame.id, ok: false, error: frame.error }
+        : undefined
+    case 'browser.read.result':
+      if (typeof frame.id !== 'string') return undefined
+      if (frame.ok === true) return { t: 'browser.read.result', id: frame.id, ok: true }
+      return isWireError(frame.error)
+        ? { t: 'browser.read.result', id: frame.id, ok: false, error: frame.error }
+        : undefined
     case 'hello.ok':
       return isCaps(frame.caps)
         ? { t: 'hello.ok', caps: frame.caps }
@@ -306,6 +353,7 @@ function isCaps(value: unknown): value is BridgeCaps {
     && caps.snapshotMaxChars >= MIN_SNAPSHOT_MAX_CHARS
     && typeof caps.maxInteractiveItems === 'number' && caps.maxInteractiveItems > 0
     // Optional: an older extension omits it and simply gets no devtools tools.
+    && (caps.pageContent === undefined || typeof caps.pageContent === 'boolean')
     && (caps.devTools === undefined || isDevToolsCaps(caps.devTools))
     && (caps.feishu === undefined || isFeishuCaps(caps.feishu))
 }

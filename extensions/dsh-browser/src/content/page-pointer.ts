@@ -33,6 +33,42 @@ export function dispatchPageWorldPointer(
   offsetX: number,
   offsetY: number,
 ): boolean {
+  function focusPointerTarget(el: HTMLElement): void {
+    const tag = el.tagName
+    const editable = el.getAttribute('contenteditable')
+    const focusable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A'
+      || editable === 'true' || editable === ''
+      || el.hasAttribute('tabindex')
+    const nested = focusable ? null : el.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [contenteditable=""]',
+    )
+    const focusTarget = focusable ? el : nested
+    if (focusTarget === null) return
+    try {
+      focusTarget.focus({ preventScroll: true })
+    } catch {
+      focusTarget.focus()
+    }
+  }
+
+  function fire(el: HTMLElement, type: string, init: MouseEventInit): void {
+    try {
+      if (typeof PointerEvent === 'function') {
+        el.dispatchEvent(new PointerEvent(type, {
+          ...init,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+        }))
+        return
+      }
+    } catch {
+      // jsdom may reject PointerEvent. Mouse events below still run.
+    }
+    if (type === 'pointerdown' || type === 'pointerup') return
+    el.dispatchEvent(new MouseEvent(type, init))
+  }
+
   const safe = token.replace(/[^a-zA-Z0-9]/g, '')
   if (safe === '') return false
   const target = document.querySelector(`[data-dsh-pointer="${safe}"]`)
@@ -81,42 +117,6 @@ export function dispatchPageWorldPointer(
     target.dispatchEvent(new MouseEvent('dblclick', { ...base, buttons: 0, detail: 2 }))
   }
   return true
-}
-
-function focusPointerTarget(target: HTMLElement): void {
-  const tag = target.tagName
-  const editable = target.getAttribute('contenteditable')
-  const focusable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A'
-    || editable === 'true' || editable === ''
-    || target.hasAttribute('tabindex')
-  const nested = focusable ? null : target.querySelector<HTMLElement>(
-    'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [contenteditable=""]',
-  )
-  const focusTarget = focusable ? target : nested
-  if (focusTarget === null) return
-  try {
-    focusTarget.focus({ preventScroll: true })
-  } catch {
-    focusTarget.focus()
-  }
-}
-
-function fire(target: HTMLElement, type: string, init: MouseEventInit): void {
-  try {
-    if (typeof PointerEvent === 'function') {
-      target.dispatchEvent(new PointerEvent(type, {
-        ...init,
-        pointerId: 1,
-        pointerType: 'mouse',
-        isPrimary: true,
-      }))
-      return
-    }
-  } catch {
-    // jsdom may reject PointerEvent. Mouse events below still run.
-  }
-  if (type === 'pointerdown' || type === 'pointerup') return
-  target.dispatchEvent(new MouseEvent(type, init))
 }
 
 /** Click `target` where page scripts observe the pointer sequence. */

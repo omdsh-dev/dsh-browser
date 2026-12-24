@@ -81,15 +81,18 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 | 工具 | 用途 |
 |---|---|
-| `browser_snapshot` | 结构化文本快照（标题/URL/正文/清单/表单）；`delta: true` 只返回变化，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位元素并给出选择器。 |
-| `browser_click` | 按编号或选择器点击、双击；支持鼠标按键和修饰键。 |
-| `browser_type` | 按编号/选择器或向当前焦点输入文本；`replace` 先选中内容，`mode` 选择光标插入或逐字符按键。 |
-| `browser_press` | 单键或组合键（`modifiers`），`action: down/up` 跨调用按住，`repeat` 重复。 |
+| `browser_snapshot` | 结构化文本快照（标题/URL/正文/清单/表单）。每个控件都有稳定的 ref。`delta: true` 只返回变化，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位元素并给出 ref 和选择器。 |
+| `browser_click` | 按 ref 或选择器点击、双击；支持鼠标按键和修饰键。 |
+| `browser_type` | 按 ref 或向当前焦点输入文本；`replace` 或 `clear` 先清空，`submit` 随后按下 Enter，`mode` 选择光标插入或逐字符按键。 |
+| `browser_press` | 单键或组合键（`modifiers`），可选 ref 先聚焦目标，`action: down/up` 跨调用按住，`repeat` 重复。 |
 | `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；把本机文件附加到 file input（系统粘贴与上传在 Chrome 和 Edge 可用）。 |
-| `browser_scroll` / `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | 页面滚动与导航；滚动时可用 `frame` 指定 iframe。 |
+| `browser_scroll` | 滚动页面或 `frame` 指定的 iframe。 |
+| `browser_screenshot` | 截取当前可见区域，画面中的字段不会被遮盖。 |
+| `browser_navigate` | `action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload`。 |
+| `browser_tabs` | `action=list` 列出标签页。`open` 用 `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭。 |
 | `browser_get_text` / `browser_wait` | 读区域文本 / 稳定检测。 |
 
-点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_follow_tab { activate: true }` 将页面切到前台。
+点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
 
 ### 飞书工具（需显式开启）
 
@@ -97,15 +100,18 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 ### 开发者工具（高权限）
 
-该组只在已连接的扩展声明 `devTools` 能力时注册，Chrome/Edge 构建会声明，Firefox 构建不会。该组随连接建立/断开而注册/注销：新认证连接到来时按其声明决定注册，最后一个连接断开后宿主会收到通知并注销该组。每次调用需要设置中的**允许开发者工具**、当前侧栏会话授权或逐次审批（仅允许一次 / 本次会话信任 / 拒绝）。最后一个侧栏关闭或 worker 重启后，会话信任失效。「完全控制浏览器」开关与持久化 origin 白名单不覆盖这一组。
+Chrome 和 Edge 仅在开启**允许开发者工具**后声明该组能力，包括原生输入、系统粘贴和文件上传。Firefox 不声明调试器支持。完全控制浏览器和站点白名单不会开启开发者工具。
+
+扩展通过已认证连接发送 `caps.update`，无需重连。关闭页面共享后，宿主移除快照、正文提取、截图和自动注入的页面上下文。完全控制浏览器时，页面共享按自动模式生效。原始会话记录保持不变。
+
+关闭开发者工具后，后续模型请求会移除相关工具定义、调用和参数。若页面共享仍开启，已获取的文本结果会作为不可信的历史资料保留，去掉后续调用建议。执行错误只保留失败提示。两项权限都关闭时，这些历史结果也会被隐藏。重新开启工具后恢复原始调用与结果的配对，不会再次执行。
 
 | 工具 | 用途 |
 |---|---|
 | `browser_devtools_elements` | 按 CSS 选择器或 `browser_snapshot` 编号查看元素（计算样式、盒模型、命中规则、属性）。 |
 | `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | 现场调试 CSS（内联样式或命中的样式表规则）与读取/设置/删除单个属性。可执行脚本的属性会被拒绝。 |
 | `browser_console_eval` / `browser_console_logs` | 在页面自身上下文执行 JavaScript（可选等待 Promise），并读取附加后记录的控制台输出。 |
-| `browser_devtools_network` | 对受控标签页开始 / 停止 / 查询网络抓包。 |
-| `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | 列出已捕获请求、查看单条完整内容、获取请求或响应正文。凭据类请求头（`Authorization`、`Cookie` 等）默认脱敏，除非单次调用显式选择；疑似认证 URL 的正文默认脱敏。 |
+| `browser_devtools_network` | 需开发者工具授权。`action` 支持 `start`、`stop`、`status`、`list`、`get`、`body`。用 `list` 返回的 `index` 查询详情或正文。凭据请求头和疑似认证正文默认脱敏。 |
 
 抓包说明：Chrome 和 Edge 同一标签页只允许一个调试器，因此附加期间浏览器自带的开发者工具无法在该标签页打开，错误信息会点明这一原因。抓包数据保存在内存中且有上限（200 条请求、500 条控制台记录），附加时与每次顶层导航时都会重置。所有返回的页面数据都视为不可信输入。
 

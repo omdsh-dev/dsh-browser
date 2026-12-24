@@ -335,7 +335,7 @@ if [ "$BROWSER_OPENED" -ne 1 ]; then
 fi
 if [ "$IS_UPDATE" -eq 1 ]; then
   print_pair "检测到已有扩展目录，文件已安全更新。" "Existing extension directory detected; its files were updated safely."
-  print_pair "打开 $BROWSER_NAME：" "Open $BROWSER_NAME:"
+  print_pair "打开 ${BROWSER_NAME}：" "Open $BROWSER_NAME:"
   printf '\n'
   print_pair "    地址栏输入 $BROWSER_URL" "    Type $BROWSER_URL in the address bar"
   printf '\n'

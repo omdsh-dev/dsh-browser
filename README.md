@@ -10,7 +10,7 @@ New here? The [project website](https://omdsh-dev.github.io/dsh-browser/) walks 
 
 `dsh` is DeepSeek AI's open-source, plugin-based agent harness. This repository provides a companion browser bridge plugin and Chrome/Edge/Firefox MV3 extension as one standalone pnpm workspace.
 
-Pages become structured text with a numbered inventory of interactive elements. Tools address elements by number or selector; `browser_screenshot` captures the controlled tab's viewport after approval. The side panel also accepts PNG, JPEG, WebP, and GIF attachments when the host advertises image support.
+Pages become structured text with a numbered inventory of interactive elements. Each control also keeps a stable ref such as `e12`. Tools address elements by ref, number, or selector; `browser_screenshot` captures the controlled tab's viewport after approval. The side panel also accepts PNG, JPEG, WebP, and GIF attachments when the host advertises image support.
 
 > [!IMPORTANT]
 > The workspace is pinned to DSH 0.3.0-rc.1. Upgrade DSH Desktop or your CLI host to this version before installing the plugin.
@@ -51,10 +51,10 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 
 | Capability | Tool | Notes |
 |---|---|---|
-| Read page | `browser_snapshot` | Structured text snapshot: title, URL, main text, numbered controls, and masked form fields; `delta: true` returns only changes, `frame` reads one iframe, and `query` locates any element by text/selector/role and returns its selector |
-| Click | `browser_click` | Click or double-click by index or selector; supports mouse buttons and modifiers |
-| Text | `browser_type` | React/Vue-compatible input; `replace` clears the field first, and `mode` selects caret insertion or per-character key events |
-| Press keys | `browser_press` | Single keys or chords (`modifiers`); `action: down/up` holds a key across calls and `repeat` repeats it |
+| Read page | `browser_snapshot` | Structured text snapshot: title, URL, main text, numbered controls with refs, and masked form fields; `delta: true` returns only changes, `frame` reads one iframe, and `query` locates any element by text/selector/role and returns its ref and selector |
+| Click | `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers |
+| Text | `browser_type` | React/Vue-compatible input by ref; `replace` or `clear` clears the field first, `submit` presses Enter, and `mode` selects caret insertion or per-character key events |
+| Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional `ref` focuses the target first. `action: down/up` holds a key across calls and `repeat` repeats it |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event or a real platform shortcut |
 | Files | `browser_upload` | Attach local files to an `input[type=file]` (Chrome and Edge) |

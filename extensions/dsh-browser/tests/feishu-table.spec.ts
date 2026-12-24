@@ -219,4 +219,28 @@ describe('browser_feishu table action', () => {
       { ids: emptyIds(), budget: BUDGET },
     )).rejects.toMatchObject({ code: 'bad-args' })
   })
+
+  it('runs dispatchPageWorldPointer as a self-contained MAIN-world function', async () => {
+    const { dispatchPageWorldPointer } = await import('../src/content/page-pointer.ts')
+    const standalone = new Function(`return (${dispatchPageWorldPointer.toString()})`)() as typeof dispatchPageWorldPointer
+    const btn = document.createElement('button')
+    btn.setAttribute('data-dsh-pointer', 'abc123')
+    let clicked = 0
+    btn.addEventListener('click', () => { clicked += 1 })
+    document.body.append(btn)
+    expect(standalone('abc123', 0, 1, false, false, false, false, 5, 5)).toBe(true)
+    expect(clicked).toBe(1)
+  })
+
+  it('does not match insert-above or insert-left controls for after insertions', async () => {
+    const { feishuTableCommandPattern } = await import('../src/content/feishu-table.ts')
+    const rowAfter = feishuTableCommandPattern({ action: 'insert_row', table: 1, row: 1, column: 1, position: 'after', text: '' })!
+    const colAfter = feishuTableCommandPattern({ action: 'insert_column', table: 1, row: 1, column: 1, position: 'after', text: '' })!
+    expect(rowAfter.test('在上方插入行')).toBe(false)
+    expect(rowAfter.test('Insert row above')).toBe(false)
+    expect(rowAfter.test('在下方插入行')).toBe(true)
+    expect(colAfter.test('在左侧插入列')).toBe(false)
+    expect(colAfter.test('Insert column left')).toBe(false)
+    expect(colAfter.test('在右侧插入列')).toBe(true)
+  })
 })

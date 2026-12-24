@@ -66,6 +66,7 @@ function mockChrome(options: {
   tabRemove?: (tabId: number) => Promise<void>
   tabSendMessage?: (tabId: number, message: unknown) => Promise<unknown>
   executeScript?: () => Promise<unknown>
+  debuggerApi?: boolean
 } = {}) {
   const onConnect = chromeEvent<[chrome.runtime.Port]>()
   const onAlarm = chromeEvent<[chrome.alarms.Alarm]>()
@@ -126,6 +127,12 @@ function mockChrome(options: {
     scripting: {
       executeScript: vi.fn(options.executeScript ?? (async () => [])),
     },
+    ...(options.debuggerApi === true ? {
+      debugger: {
+        attach: vi.fn(async () => {}),
+        sendCommand: vi.fn(async () => ({})),
+      },
+    } : {}),
     windows: {
       WINDOW_ID_NONE: -1,
       onFocusChanged: chromeEvent<[number]>(),
@@ -142,6 +149,44 @@ afterEach(() => {
 })
 
 describe('background bridge lifecycle', () => {
+  it('publishes saved permissions during hello and revokes them on the same socket', async () => {
+    const chromeMock = mockChrome({
+      localGet: async () => ({ dshSettings: { bridgeUrl: 'wss://bridge.example/ext/bridge', sharePageContent: 'off' } }),
+      tabQuery: async () => [],
+    })
+    Object.assign(chrome, { debugger: { attach: vi.fn(), sendCommand: vi.fn() } })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await vi.waitFor(() => { expect(socket.sent[0]).toMatchObject({ t: 'hello', caps: { pageContent: false } }) })
+    expect(socket.sent[0]).not.toHaveProperty('caps.devTools')
+    panel.onMessage.emit({ type: 'settings', id: 'enable', settings: { allowDevTools: true, sharePageContent: 'ask' } })
+    await vi.waitFor(() => {
+      expect(panel.postMessage).toHaveBeenCalledWith({ type: 'settings.result', id: 'enable', ok: true })
+    })
+    expect(socket.sent).toHaveLength(1)
+    socket.receive({ t: 'hello.ok', caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 } })
+    const updates = () => socket.sent.filter(frame => (frame as { t: string }).t === 'caps.update')
+    await vi.waitFor(() => {
+      expect(updates()[0]).toMatchObject({ caps: { devTools: { version: 1 }, pageContent: true } })
+    })
+    panel.onMessage.emit({ type: 'settings', settings: { allowDevTools: false, sharePageContent: 'off' } })
+    await vi.waitFor(() => { expect(updates()[1]).toMatchObject({ caps: { pageContent: false } }) })
+    expect(updates()[1]).not.toHaveProperty('caps.devTools')
+    socket.receive({ t: 'tool.call', id: 'stale', name: 'browser_console_eval', args: {}, expiresAt: Date.now() + 10_000 })
+    await vi.waitFor(() => {
+      expect(socket.sent).toContainEqual(expect.objectContaining({ t: 'tool.result', id: 'stale', ok: false }))
+    })
+    expect(chrome.debugger.attach).not.toHaveBeenCalled()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(updates()).toHaveLength(2)
+    socket.close(4000, 'replaced')
+  })
+
   it('does not probe, connect, or arm keepalive just because the extension loads', async () => {
     const chromeMock = mockChrome()
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
@@ -186,6 +231,34 @@ describe('background bridge lifecycle', () => {
     // Nothing else was probed after the lease ended, and no socket was opened.
     expect(fetchMock.mock.calls.length).toBe(started)
     expect(FakeWebSocket.instances).toHaveLength(0)
+  })
+
+  it('reconnects from keepalive when the connected socket is no longer open', async () => {
+    const chromeMock = mockChrome()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      wsUrl: 'ws://127.0.0.1:3080/ext/bridge',
+    }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await Promise.resolve()
+    socket.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 },
+    })
+    await Promise.resolve()
+
+    // The panel still shows the last connected state, but the socket already left OPEN
+    // and the close event has not reached the worker.
+    socket.readyState = FakeWebSocket.CLOSED
+    chromeMock.alarms.onAlarm.emit({ name: 'bridge-keepalive', scheduledTime: Date.now() })
+    await vi.waitFor(() => { expect(FakeWebSocket.instances.length).toBeGreaterThan(1) })
   })
 
   it('does not let keepalive reclaim a bridge that replaced this client', async () => {
@@ -298,12 +371,13 @@ describe('background bridge lifecycle', () => {
       id: 'settings-feishu-on',
       settings: { allowFeishuTools: true },
     })
-    await vi.waitFor(() => { expect(FakeWebSocket.instances.length).toBeGreaterThan(1) })
-    const next = FakeWebSocket.instances.at(-1)!
-    next.open()
-    await vi.waitFor(() => { expect(next.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
-    const hello = next.sent.find((frame) => (frame as { t?: string }).t === 'hello') as { caps: Record<string, unknown> }
-    expect(hello.caps.feishu).toEqual({ version: 1 })
+    await vi.waitFor(() => {
+      expect(first.sent).toContainEqual(expect.objectContaining({
+        t: 'caps.update',
+        caps: expect.objectContaining({ feishu: { version: 1 } }),
+      }))
+    })
+    expect(FakeWebSocket.instances).toHaveLength(1)
   })
 
   it('acknowledges a policy setting only after persistence without restarting the bridge', async () => {
@@ -355,6 +429,41 @@ describe('background bridge lifecycle', () => {
     expect(chrome.storage.local.set).toHaveBeenCalledTimes(2)
     expect(FakeWebSocket.instances).toHaveLength(1)
     expect(socket.readyState).toBe(FakeWebSocket.OPEN)
+  })
+
+  it('withdraws developer tools via caps.update when the setting turns off', async () => {
+    const chromeMock = mockChrome({
+      debuggerApi: true,
+      localGet: async () => ({
+        dshSettings: { bridgeUrl: 'wss://bridge.example/ext/bridge', allowDevTools: true },
+      }),
+    })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const first = FakeWebSocket.instances[0]!
+    first.open()
+    await vi.waitFor(() => { expect(first.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
+    expect(first.sent[0]).toMatchObject({ caps: { devTools: { version: 1 } } })
+    first.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60, devTools: { version: 1 } },
+    })
+
+    panel.onMessage.emit({
+      type: 'settings',
+      id: 'settings-devtools-off',
+      settings: { allowDevTools: false },
+    })
+    await vi.waitFor(() => {
+      expect(first.sent).toContainEqual(expect.objectContaining({ t: 'caps.update' }))
+    })
+    const update = [...first.sent].reverse().find((frame) => (frame as { t?: string }).t === 'caps.update') as { caps: Record<string, unknown> }
+    expect(update.caps.devTools).toBeUndefined()
+    expect(FakeWebSocket.instances).toHaveLength(1)
   })
 
   it('reports a settings persistence failure to the requesting panel', async () => {

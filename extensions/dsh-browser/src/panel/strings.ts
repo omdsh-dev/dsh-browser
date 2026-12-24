@@ -67,6 +67,8 @@ export interface PanelCopy {
     back: string
     eyebrow: string
     title: string
+    connectionSection: string
+    browserSection: string
     language: string
     languageHelp: string
     languageAuto: string
@@ -339,6 +341,7 @@ const EN: PanelCopy = {
       browser_scroll: 'Scroll page',
       browser_navigate: 'Open page',
       browser_open_tab: 'Open new tab',
+      browser_tabs: 'Manage tabs',
       browser_list_tabs: 'List open tabs',
       browser_follow_tab: 'Follow tab',
       browser_close_tab: 'Close tab',
@@ -392,6 +395,8 @@ const EN: PanelCopy = {
     back: 'Back to chat',
     eyebrow: 'Browser assistant',
     title: 'Settings',
+    connectionSection: 'Connection',
+    browserSection: 'Browser controls',
     language: 'Language',
     languageHelp: 'Language of the assistant panel and its notifications. Takes effect immediately.',
     languageAuto: 'Automatic (follow browser)',
@@ -423,12 +428,12 @@ const EN: PanelCopy = {
     unrestrictedBrowserAccess: 'Allow unrestricted browser control',
     unrestrictedBrowserAccessHelp: 'Let the model read every HTTP(S) page, inspect all open tab titles and URLs, and perform actions—including following and closing tabs—without confirmation. Browser-protected page content remains inaccessible.',
     allowDevTools: 'Allow developer tools',
-    allowDevToolsHelp: 'High privilege: lets the model inspect and modify page elements and CSS, run JavaScript in the page, and read captured network requests. Off by default, where every call asks for approval. The browser cannot keep its own DevTools open on a tab while this is attached.',
+    allowDevToolsHelp: 'High privilege: lets the model inspect and modify page elements and CSS, run JavaScript in the page, and read captured network requests. Off by default. Disabling hides these tools, native input and uploads from the model. Turning it on does not attach the debugger; a call attaches only the domains it needs and detaches afterward, unless network capture is running. The browser cannot keep its own DevTools open on a tab while this is attached.',
     allowFeishuTools: 'Allow Feishu tools',
     allowFeishuToolsHelp: 'Let the model read and edit Feishu/Lark cloud documents and their tables. Off by default; while it is off this tool is not loaded.',
     devToolsUnsupported: 'Unavailable — this browser does not provide the debugger API.',
-    devToolsOff: 'Off — every call asks for approval.',
-    devToolsIdle: 'Enabled — the debugger attaches on the first call.',
+    devToolsOff: 'Off — hidden from the model.',
+    devToolsIdle: 'Enabled — the debugger attaches for a call and detaches afterward, unless network capture is running.',
     devToolsAttached: 'Debugger attached',
     devToolsError: 'Last error:',
     devToolsDetach: 'Detach now',
@@ -666,6 +671,7 @@ const ZH: PanelCopy = {
       browser_scroll: '滚动页面',
       browser_navigate: '打开页面',
       browser_open_tab: '打开新标签页',
+      browser_tabs: '管理标签页',
       browser_list_tabs: '列出标签页',
       browser_follow_tab: '跟随标签页',
       browser_close_tab: '关闭标签页',
@@ -719,6 +725,8 @@ const ZH: PanelCopy = {
     back: '返回对话',
     eyebrow: '浏览器助手',
     title: '设置',
+    connectionSection: '连接',
+    browserSection: '浏览器控制',
     language: '界面语言',
     languageHelp: '助手侧栏与通知所用语言，切换后立即生效。',
     languageAuto: '自动（跟随浏览器）',
@@ -750,12 +758,12 @@ const ZH: PanelCopy = {
     unrestrictedBrowserAccess: '允许模型完全控制浏览器',
     unrestrictedBrowserAccessHelp: '模型无需确认即可读取所有 HTTP(S) 页面、查看全部已打开标签页的标题和链接，并执行包括跟随、关闭标签页在内的所有操作。浏览器受保护页面的内容仍不可访问。',
     allowDevTools: '允许开发者工具',
-    allowDevToolsHelp: '高权限功能：允许模型查看并修改页面元素与 CSS、在页面中执行 JavaScript、读取已捕获的网络请求。默认关闭，关闭时每次调用都会弹出审批。附加调试器期间，浏览器无法在同一标签页打开自带的开发者工具。',
+    allowDevToolsHelp: '高权限功能：允许模型查看并修改页面元素与 CSS、在页面中执行 JavaScript、读取已捕获的网络请求。默认关闭。关闭后模型不可使用这些工具、原生输入和文件上传。打开开关不会附加调试器，调用时仅启用所需调试域并在结束后断开；网络抓包进行中除外。附加调试器期间，浏览器无法在同一标签页打开自带的开发者工具。',
     allowFeishuTools: '允许飞书工具',
     allowFeishuToolsHelp: '允许模型读取和编辑飞书 / Lark 云文档及其表格。默认关闭；关闭时这个工具不会加载。',
     devToolsUnsupported: '不可用 —— 当前浏览器未提供调试器 API。',
-    devToolsOff: '已关闭 —— 每次调用都会请求审批。',
-    devToolsIdle: '已开启 —— 首次调用时附加调试器。',
+    devToolsOff: '已关闭，模型看不到这些工具。',
+    devToolsIdle: '已开启 —— 调用时附加调试器，结束后断开；网络抓包进行中除外。',
     devToolsAttached: '调试器已附加',
     devToolsError: '最近一次错误：',
     devToolsDetach: '立即断开',

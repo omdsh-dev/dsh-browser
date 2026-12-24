@@ -150,7 +150,7 @@ describe('typing into rich-text editors', () => {
 
     await expect(
       runAction('browser_type', { index: 9, text: 'x' }, { ids: idsFor(chip!), budget: BUDGET }),
-    ).rejects.toMatchObject({ message: 'Element [9] is not editable (span).' })
+    ).rejects.toMatchObject({ message: 'Element e9 is not editable (span).' })
 
     // The island is not editable, and the surrounding composer must not be used.
     expect(spy).not.toHaveBeenCalled()

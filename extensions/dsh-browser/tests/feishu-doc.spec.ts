@@ -225,6 +225,23 @@ describe('browser_feishu document action', () => {
     expect(result.text).toContain('Body text')
   })
 
+  it('does not collapse a multi-block document containing a checkbox into one todo', async () => {
+    stubLocation('https://my.feishu.cn/docx/DocId')
+    document.body.innerHTML = `
+      <div id="docx">
+        <div>
+          <h2>Title</h2>
+          <p data-block-type="paragraph">Paragraph</p>
+          <div data-block-type="todo"><input type="checkbox" checked />Task one</div>
+        </div>
+      </div>
+    `
+    const result = await runAction('browser_feishu', { action: 'read' }, { ids: emptyIds(), budget: BUDGET })
+    expect(result.text).toContain('## Title')
+    expect(result.text).toContain('Paragraph')
+    expect(result.text).toContain('- [x] Task one')
+  })
+
   it('pastes Markdown into the focused editor', async () => {
     stubLocation('https://my.feishu.cn/docx/DocId')
     document.body.innerHTML = `

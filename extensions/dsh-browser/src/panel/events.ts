@@ -7,6 +7,7 @@
  * @module
  */
 
+import { browserOperation } from '@yuxianglin/dsh-bridge-browser/src/tool-actions.ts'
 import { getUiLocale, type UiLocale } from '../i18n.ts'
 import { imageRefsFromBlocks, type ImageAttachmentRef } from './attachments.ts'
 import { PANEL_COPY } from './strings.ts'
@@ -174,9 +175,11 @@ export function rowFromEvent(event: SessionEventView): Row | null {
 export function toolSummary(name: string, argsJson: unknown, locale: UiLocale = getUiLocale()): string {
   let summary = PANEL_COPY[locale].tool.labels[name] ?? name
   try {
-    const args = JSON.parse(String(argsJson ?? '{}')) as unknown
-    if (typeof args === 'object' && args !== null && 'index' in args) {
-      summary += ` #${String((args as { index?: unknown }).index)}`
+    const args: unknown = typeof argsJson === 'string' ? JSON.parse(argsJson) : argsJson
+    if (typeof args === 'object' && args !== null) {
+      const operation = browserOperation(name, 'action' in args ? args.action : undefined)
+      if (operation !== undefined) summary = PANEL_COPY[locale].tool.labels[operation] ?? summary
+      if ('index' in args) summary += ` #${String(args.index)}`
     }
   } catch {
     // 模型参数不可解析：只显示工具名。

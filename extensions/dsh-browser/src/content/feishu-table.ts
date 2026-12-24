@@ -62,12 +62,12 @@ export function feishuTableCommandPattern(request: FeishuTableRequest): RegExp |
   if (request.action === 'insert_row') {
     return request.position === 'before'
       ? /在上方插入|上方插入行|insert row above|insert above/i
-      : /插入行|在下方插入|insert row|add row/i
+      : /^(?!.*(?:上方|above)).*(?:在下方插入|下方插入行|insert row below|insert below|插入行|insert row|add row)/i
   }
   if (request.action === 'insert_column') {
     return request.position === 'before'
       ? /在左侧插入|左侧插入列|insert column left|insert left/i
-      : /插入列|在右侧插入|insert column|add column/i
+      : /^(?!.*(?:左侧|left)).*(?:在右侧插入|右侧插入列|insert column right|insert right|插入列|insert column|add column)/i
   }
   if (request.action === 'delete_row') return /删除行|delete row/i
   if (request.action === 'delete_column') return /删除列|delete column/i

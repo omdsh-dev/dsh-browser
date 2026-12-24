@@ -467,7 +467,10 @@ function isQuote(el: HTMLElement, blockType: string): boolean {
 }
 
 function isTodo(el: HTMLElement, blockType: string): boolean {
-  return blockType.includes('todo') || blockType.includes('task') || el.querySelector('input[type="checkbox"]') !== null
+  if (blockType.includes('todo') || blockType.includes('task')) return true
+  if (el.querySelector('input[type="checkbox"]') === null) return false
+  return el.querySelector('[data-block-type], h1, h2, h3, h4, h5, h6, table, ul, ol, blockquote, pre') === null
+    && el.querySelectorAll('input[type="checkbox"]').length === 1
 }
 
 function isTodoChecked(el: HTMLElement): boolean {
