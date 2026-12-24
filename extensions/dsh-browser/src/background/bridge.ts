@@ -60,6 +60,7 @@ export class BridgeClient {
   private reconnectClaim: BridgeClaim = 'replace'
   private ackTimer: ReturnType<typeof setTimeout> | undefined
   private livenessTimer: ReturnType<typeof setTimeout> | undefined
+  private wakeConnected: (() => void) | undefined
 
   constructor(
     readonly sinks: BridgeSinks,
@@ -101,6 +102,8 @@ export class BridgeClient {
     this.running = false
     this.clearAckTimer()
     this.clearLivenessTimer()
+    this.wakeConnected?.()
+    this.wakeConnected = undefined
     this.ws?.close()
     this.ws = null
     this.emitState('stopped')
@@ -254,8 +257,13 @@ export class BridgeClient {
       this.touchLiveness(socket)
 
       await new Promise<void>((resolve) => {
-        socket.addEventListener('close', () => resolve(), { once: true })
-        socket.addEventListener('error', () => resolve(), { once: true })
+        const done = (): void => {
+          this.wakeConnected = undefined
+          resolve()
+        }
+        this.wakeConnected = done
+        socket.addEventListener('close', done, { once: true })
+        socket.addEventListener('error', done, { once: true })
       })
       this.clearLivenessTimer()
       if (!this.running || generation !== this.generation) {
@@ -305,9 +313,10 @@ export class BridgeClient {
     this.livenessTimer = setTimeout(() => {
       this.livenessTimer = undefined
       if (this.ws !== socket || !this.running) return
-      // Closing wakes the connected wait, and the loop reconnects if the lease
-      // is still held. A close event that never arrives cannot do that.
+      // Closing starts teardown, and waking the wait ensures reconnect does not
+      // stall if a half-open socket never emits a close event.
       socket.close()
+      this.wakeConnected?.()
     }, BRIDGE_LIVENESS_TIMEOUT_MS)
   }
 

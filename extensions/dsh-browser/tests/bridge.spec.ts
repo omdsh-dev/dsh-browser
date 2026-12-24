@@ -6,6 +6,7 @@ import { BridgeClient, BRIDGE_LIVENESS_TIMEOUT_MS, type BridgeState } from '../s
 class FakeWebSocket extends EventTarget {
   static readonly CONNECTING = 0
   static readonly OPEN = 1
+  static readonly CLOSING = 2
   static readonly CLOSED = 3
   static instances: FakeWebSocket[] = []
 
@@ -135,6 +136,37 @@ describe('BridgeClient connection probe', () => {
 
     await vi.advanceTimersByTimeAsync(1)
     expect(socket.readyState).toBe(FakeWebSocket.CLOSED)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(1)
+    expect(states).toContain('reconnecting')
+    client.stop()
+  })
+
+  it('reconnects after liveness timeout even when close() does not emit a close event', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    const states: BridgeState[] = []
+    const client = new BridgeClient({
+      onStateChange: (state) => { states.push(state) },
+      onFrame: () => {},
+      onHelloOk: () => {},
+    }, async () => true)
+
+    client.start('ws://127.0.0.1:3080/ext/bridge', '')
+    await vi.advanceTimersByTimeAsync(0)
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await vi.advanceTimersByTimeAsync(0)
+    socket.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 },
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states.at(-1)).toBe('connected')
+
+    // Simulate a half-open socket whose closing handshake stalls without firing 'close'.
+    socket.close = () => { socket.readyState = FakeWebSocket.CLOSING }
+    await vi.advanceTimersByTimeAsync(BRIDGE_LIVENESS_TIMEOUT_MS)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(FakeWebSocket.instances.length).toBeGreaterThan(1)
     expect(states).toContain('reconnecting')
