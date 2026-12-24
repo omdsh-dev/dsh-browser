@@ -702,6 +702,38 @@ describe('BridgeServer', () => {
     await expect.poll(() => h.bridge.hasConnection()).toBe(false)
   })
 
+  it('drops a socket that left OPEN before its close event arrives', async () => {
+    const caps: Array<unknown> = []
+    const h = await startBridge({ onCapsChange: (next) => { caps.push(next) } })
+    harnesses.push(h)
+    const { ws, frames, done } = await connect(h.url)
+    send(ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+    expect(h.bridge.hasConnection()).toBe(true)
+
+    const slot = h.bridge as unknown as { current: { ws: { _readyState: number } } | null }
+    expect(slot.current).not.toBeNull()
+    // The close handler has not run yet, but the socket is no longer usable.
+    slot.current!.ws._readyState = WebSocket.CLOSING
+
+    expect(h.bridge.hasConnection()).toBe(false)
+    expect(caps.at(-1)).toBeUndefined()
+    expect(() => h.bridge.requestTool('browser_list_tabs', {}, new AbortController().signal))
+      .toThrowError(expect.objectContaining({
+        code: 'bridge-closed',
+        message: 'no browser extension is connected to the bridge',
+      }))
+
+    // A forced CLOSING state can stall the close handshake. Tear the client down
+    // and confirm the late close does not retract capabilities a second time.
+    ws.terminate()
+    await Promise.race([
+      done,
+      new Promise((resolve) => { setTimeout(resolve, 200) }),
+    ])
+    expect(caps.filter((item) => item === undefined)).toHaveLength(1)
+  })
+
   it('closes sockets on unparseable frames and ignores client-only frames when ready', async () => {
     const h = await startBridge()
     harnesses.push(h)

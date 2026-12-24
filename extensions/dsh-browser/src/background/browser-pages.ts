@@ -40,10 +40,5 @@ export function readableBrowserTabs(
 /** Model-facing reason attached to a snapshot the user requested with `@`. */
 export function browserReadPreamble(tab: AffinityTab): string {
   const title = tab.title.trim() === '' ? tab.url : tab.title.trim()
-  return [
-    `The user asked to read this browser page: ${title} (${tab.url}).`,
-    'The following is an already completed browser_snapshot of that page.',
-    'Use its stable indices for this request.',
-    'Do not take an immediate duplicate snapshot of this page unless required context is missing.',
-  ].join(' ')
+  return `The user asked to read this browser page: ${title} (${tab.url}).`
 }

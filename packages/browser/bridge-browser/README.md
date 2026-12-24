@@ -99,27 +99,33 @@ Each `respond` carries a globally unique transport id as well as the host intera
 
 | Tool | Purpose |
 |---|---|
-| `browser_snapshot` | Structured text snapshot (title/URL/main/inventory/forms); `delta: true` returns only changes, `frame` reads one iframe, and `query` locates elements by text/selector/role and returns their selectors. |
-| `browser_click` | Click or double-click by index or selector; supports mouse buttons and modifiers. |
-| `browser_type` | Enter text by index/selector or into the focused element; `replace` selects existing content first, and `mode` chooses caret insertion or per-character keys. |
-| `browser_press` | Single keys or chords (`modifiers`), `action: down/up` to hold a key across calls, `repeat` to repeat. |
+| `browser_snapshot` | Structured text snapshot (title/URL/main/inventory/forms). Each control has a stable ref. `delta: true` returns only changes, `frame` reads one iframe, and `query` locates elements by text/selector/role and returns their refs and selectors. |
+| `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers. |
+| `browser_type` | Enter text by ref or into the focused element; `replace` or `clear` selects existing content first, `submit` presses Enter, and `mode` chooses caret insertion or per-character keys. |
+| `browser_press` | Single keys or chords (`modifiers`), an optional ref to focus first, `action: down/up` to hold a key across calls, `repeat` to repeat. |
 | `browser_clipboard` / `browser_upload` | Write/paste text and rich HTML; attach local files to a file input (Chrome and Edge for system paste and upload). |
-| `browser_scroll` / `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | Page scrolling and navigation; `frame` selects an iframe for scrolling. |
+| `browser_scroll` | Scroll the page or the iframe identified by `frame`. |
+| `browser_screenshot` | Capture the visible viewport. Fields remain visible. |
+| `browser_navigate` | Use `action` to choose `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload`. |
+| `browser_tabs` | Use `action=list` for tab IDs, `open` with a `url` to open and control a tab, or `follow` / `close` with a listed `tabId`. Focus via `activate` defaults to true for open, false for follow. |
 | `browser_get_text` / `browser_wait` | Read regions / settle detection. |
 
-Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
+Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_tabs { action: "follow", tabId, activate: true }` brings the controlled page to the front.
 
 ### Developer tools (high privilege)
 
-This group is registered only while the connected extension advertises the `devTools` capability, which the Chrome/Edge build does and the Firefox build does not. The group is (un)registered as connections come and go: a new authenticated connection advertises its capability, and when the last connection drops the host is notified so the group is unregistered again. Each call requires consent through **Allow developer tools** in Settings, a current side-panel session grant, or a per-call approval (allow once / trust this session / deny). Session trust expires when the last panel closes or the worker restarts. The blanket browser-control switch and the persistent origin allowlist do not cover this group.
+Chrome and Edge advertise this group only when **Allow developer tools** is enabled. It also controls native input, system paste and file uploads. Firefox does not advertise debugger support. Unrestricted browser control and origin trust cannot enable it.
+
+The authenticated extension replaces its capabilities via `caps.update` without reconnecting. With page sharing off, the host omits snapshots, text extraction, screenshots and injected page context. Unrestricted control implies automatic page sharing. The saved session log stays intact.
+
+When developer tools are disabled, subsequent model requests omit their schemas, calls and arguments. If page sharing remains enabled, successful text results are quoted as untrusted historical data with follow-up hints removed. Execution errors are reduced to a failure notice. With both permissions off, those results are withheld too. Re-enabling tools restores their original call and result pairs without executing them again.
 
 | Tool | Purpose |
 |---|---|
 | `browser_devtools_elements` | Inspect an element (computed CSS, box model, matched rules, attributes) by CSS selector or `browser_snapshot` index. |
 | `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | Live-debug CSS on an element (inline style or the matched stylesheet rule) and read/set/remove one attribute. Script-capable attributes are refused. |
 | `browser_console_eval` / `browser_console_logs` | Run JavaScript in the page's own context (optionally awaiting a promise) and read the console output recorded since attach. |
-| `browser_devtools_network` | Start/stop/status network capture for the controlled tab. |
-| `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | List captured requests, read one in full, and fetch a request or response body. Credential headers (`Authorization`, `Cookie`, …) are redacted unless the caller opts in per call, and bodies of authentication-shaped URLs are redacted by default. |
+| `browser_devtools_network` | Requires DevTools consent. Use `action` to `start`, `stop`, check `status`, or `list` requests. Use a listed `index` for `get` or `body`. Credential headers and likely authentication bodies are redacted by default. |
 
 Capture notes: Chrome and Edge allow only one debugger per tab, so the browser's own DevTools cannot stay open on a tab while capture is attached; the error names that cause. Capture is in-memory, bounded (200 requests, 500 console entries) and resets on attach and on every top-level navigation. All returned page data is untrusted input.
 

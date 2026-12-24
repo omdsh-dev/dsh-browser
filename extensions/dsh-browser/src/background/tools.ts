@@ -38,6 +38,7 @@ import type { InputSetupRequest, InputSetupResult } from '../shared/input-setup.
 import { writeClipboard } from './clipboard-write.ts'
 import type { ClipboardWriteOutcome } from '../shared/clipboard.ts'
 import { resolveDebuggerFrame } from './debugger-frame.ts'
+import { normalizeBrowserCall } from './browser-call.ts'
 
 /** A tool call from the bridge. */
 export interface ToolCall {
@@ -72,7 +73,7 @@ const ACTION_DELTA_TOOLS = new Set([
   'browser_clipboard',
   'browser_wait',
 ])
-const ACTION_DELTA_GUIDANCE = 'The page settled and its current changes are included below. Continue from this state; take another snapshot only when broader page context is needed.'
+const ACTION_DELTA_GUIDANCE = 'Continue from this state. Snapshot only if context is missing.'
 const NAVIGATION_CANDIDATE_TOOLS = new Set([
   'browser_click',
   'browser_navigate',
@@ -106,7 +107,7 @@ export const TAB_MANAGEMENT_TOOL_NAMES = new Set([
   'browser_follow_tab',
   'browser_close_tab',
 ])
-const NAVIGATION_SNAPSHOT_GUIDANCE = 'Navigation completed and the current page snapshot is included below. Use it directly instead of taking an immediate duplicate snapshot.'
+const NAVIGATION_SNAPSHOT_GUIDANCE = 'Navigation completed. Use this snapshot directly.'
 const pendingInjections = new Map<number, Promise<void>>()
 const snapshotDocumentsByTab = new Map<number, Map<number, string>>()
 
@@ -192,6 +193,7 @@ async function sendAction(
     type: 'DSH_ACTION',
     action: call.name,
     args: withoutFrame(call.args),
+    frameId: frame.frameId,
     ...budget === undefined ? {} : { budget },
     ...includePageDelta ? { includePageDelta: true } : {},
   }, frame.documentId === undefined ? { frameId: frame.frameId } : { documentId: frame.documentId })
@@ -448,6 +450,7 @@ function describeClipboardWrite(outcome: ClipboardWriteOutcome): string {
 
 /** Describe the target in a status line without echoing page text. */
 function describeTarget(args: Record<string, unknown>): string {
+  if (typeof args.ref === 'string' && args.ref !== '') return `element ${args.ref}`
   if (args.index !== undefined) return `element [${String(args.index)}]`
   if (typeof args.selector === 'string') return `element (${args.selector})`
   return 'the focused element'
@@ -555,7 +558,7 @@ async function snapshotAllFrames(
     }
     const single = allFrames.find((frame) => frame.frameId === requested)
     if (single === undefined) {
-      return unavailable(`Frame ${requested} does not exist or has navigated. Call browser_snapshot again.`)
+      return unavailable(`Frame ${requested} unavailable. Call browser_snapshot again.`)
     }
     frames = [single]
     budgets = new Map([[single.frameId, { maxItems: budget.maxItems, maxChars: budget.maxChars }]])
@@ -666,10 +669,11 @@ async function prepareInputTarget(
   args: Record<string, unknown>,
   select: 'none' | 'contents' | 'end',
 ): Promise<void> {
-  if (args.index === undefined && typeof args.selector !== 'string') return
+  if (args.index === undefined && args.ref === undefined && typeof args.selector !== 'string') return
   await sendInputSetup(tabId, frame, {
     op: 'prepare',
     ...(args.index === undefined ? {} : { index: args.index as number }),
+    ...(typeof args.ref === 'string' ? { ref: args.ref } : {}),
     ...(typeof args.selector === 'string' ? { selector: args.selector } : {}),
     select,
   })
@@ -733,15 +737,24 @@ async function trustedType(
 ): Promise<ToolAnswer | undefined> {
   const args = call.args
   const text = typeof args.text === 'string' ? args.text : ''
-  if (text === '') throw new InputError('bad-args', 'text must not be empty.')
+  const replace = args.replace === true || args.clear === true
+  if (text === '' && !replace) throw new InputError('bad-args', 'text must not be empty.')
   const mode = args.mode === 'keystrokes' ? 'keystrokes' : 'insert'
   const input = requireInput(runtime)
-  const selection = args.replace === true ? 'contents' : args.mode === 'insert' || args.mode === 'keystrokes' ? 'none' : 'end'
+  const selection = replace ? 'contents' : args.mode === 'insert' || args.mode === 'keystrokes' ? 'none' : 'end'
   await prepareInputTarget(tabId, frame, args, selection)
   await input.run(tabId, async (client) => {
     await withFocusEmulation(client, async () => {
-      if (mode === 'keystrokes') await typeAsKeystrokes(client, inputStates.get(tabId), text)
-      else await insertTextAtCaret(client, text)
+      if (text === '') {
+        await dispatchKey(client, inputStates.get(tabId), { key: 'Backspace', action: 'press', modifiers: [], repeat: 1 })
+      } else if (mode === 'keystrokes') {
+        await typeAsKeystrokes(client, inputStates.get(tabId), text)
+      } else {
+        await insertTextAtCaret(client, text)
+      }
+      if (args.submit === true) {
+        await dispatchKey(client, inputStates.get(tabId), { key: 'Enter', action: 'press', modifiers: [], repeat: 1 })
+      }
     })
   })
   return settleAfterInput(
@@ -791,8 +804,8 @@ async function trustedUpload(
   runtime: InputRuntime | undefined,
 ): Promise<ToolAnswer | undefined> {
   const args = call.args
-  if (args.index === undefined && typeof args.selector !== 'string') {
-    throw new InputError('bad-args', 'browser_upload needs index or selector for the file input.')
+  if (args.index === undefined && args.ref === undefined && typeof args.selector !== 'string') {
+    throw new InputError('bad-args', 'browser_upload needs ref, index, or selector for the file input.')
   }
   const paths = requestedPaths(args.paths)
   const input = requireInput(runtime)
@@ -801,6 +814,7 @@ async function trustedUpload(
     op: 'upload-mark',
     token,
     ...(args.index === undefined ? {} : { index: args.index as number }),
+    ...(typeof args.ref === 'string' ? { ref: args.ref } : {}),
     ...(typeof args.selector === 'string' ? { selector: args.selector } : {}),
   })
   if (mark.op !== 'upload-mark') {
@@ -881,7 +895,7 @@ async function dispatchOnce(
   if (frameId < 0) return { ok: false, error: { code: 'action-failed', message: 'frame must be a non-negative integer.' } }
   const frame = frames.find((candidate) => candidate.frameId === frameId)
   if (frame === undefined) {
-    return unavailable(`Frame ${frameId} does not exist or has navigated. Call browser_snapshot again.`)
+    return unavailable(`Frame ${frameId} unavailable. Call browser_snapshot again.`)
   }
   const route = inputRoute(call)
   const syntheticFallback = route === 'trusted'
@@ -1058,23 +1072,23 @@ async function dispatchTabManagementTool(
       }))
     return {
       ok: true,
-      result: { text: wrapUntrustedContent(JSON.stringify({ tabs: records }, null, 2), budget.maxChars) },
+      result: { text: wrapUntrustedContent(JSON.stringify({ tabs: records }), budget.maxChars) },
     }
   }
 
   const tabId = requestedTabId(call.args)
   if (tabId === undefined) {
-    return { ok: false, error: { code: 'action-failed', message: 'tabId must be a non-negative safe integer returned by browser_list_tabs.' } }
+    return { ok: false, error: { code: 'action-failed', message: 'Use a tabId from browser_tabs action=list.' } }
   }
   const before = await findTab(tabId)
-  if (before === undefined) return unavailable(`Tab ${tabId} is no longer open. Call browser_list_tabs again.`)
+  if (before === undefined) return unavailable(`Tab ${tabId} is no longer open. Retry browser_tabs action=list.`)
   const approval = tabManagementApproval(call, before)
   const rejected = await authorizeTabManagement(approval, context.unrestrictedAccess, authorize, call, signal)
   if (rejected !== undefined) return rejected
   const current = await findTab(tabId)
-  if (current === undefined) return unavailable(`Tab ${tabId} closed while approval was pending. Call browser_list_tabs again.`)
+  if (current === undefined) return unavailable(`Tab ${tabId} closed while approval was pending. Retry browser_tabs action=list.`)
   if (tabUrl(current) !== tabUrl(before)) {
-    return unavailable(`Tab ${tabId} navigated while approval was pending. Call browser_list_tabs again before retrying.`)
+    return unavailable(`Tab ${tabId} navigated while approval was pending. Retry browser_tabs action=list.`)
   }
   if (isCancelled(call, signal)) return cancelled()
 
@@ -1118,7 +1132,7 @@ async function dispatchTabManagementTool(
       ok: true,
       result: {
         text: tabId === context.controlledTabId
-          ? `Closed controlled tab ${tabId}. Call browser_list_tabs and browser_follow_tab before the next page operation.`
+          ? `Closed controlled tab ${tabId}. Use browser_tabs list then follow.`
           : `Closed tab ${tabId}.`,
       },
     }
@@ -1207,7 +1221,7 @@ async function dispatchScreenshot(
     try {
       const win = await windowsApi.get(windowId)
       if (win.focused === false) {
-        return unavailable('The browser window is not focused, so a captured frame could be stale. Bring it to the front (browser_follow_tab { activate: true }) and retry.')
+        return unavailable('Window unfocused. Use browser_tabs action=follow with tabId and activate=true.')
       }
     } catch {
       // A closed window is reported by the capture call itself.
@@ -1263,6 +1277,9 @@ export async function dispatchToolCall(
   targetStillAllowed?: () => boolean,
   tabManagement: TabManagementContext = { unrestrictedAccess: false },
 ): Promise<ToolAnswer> {
+  const normalized = normalizeBrowserCall(call)
+  if ('ok' in normalized) return normalized
+  call = normalized
   if (call.name === 'browser_open_tab') {
     return unavailable('browser_open_tab must be dispatched through the background open-tab path.')
   }
@@ -1313,7 +1330,7 @@ export async function dispatchToolCall(
     if (refreshedApproval === undefined
       || !sameApprovalBoundary(approval, refreshedApproval)
       || (approval.kind === 'action' && !sameTargetDocument(call, frames, executionFrames))) {
-      return unavailable('The page changed while approval was pending. Call browser_snapshot again before retrying.')
+      return unavailable('The page changed while approval was pending. Call browser_snapshot again.')
     }
     const refreshedTargetError = validateElementTarget(call, tab.id, executionFrames)
     if (refreshedTargetError !== undefined) return refreshedTargetError
@@ -1371,7 +1388,7 @@ export async function dispatchToolCall(
         if (refreshedApproval === undefined
           || !sameApprovalBoundary(approval, refreshedApproval)
           || (approval.kind === 'action' && !sameTargetDocument(call, executionFrames, refreshedFrames))) {
-          return unavailable('The page changed while the content script was loading. Call browser_snapshot again before retrying.')
+          return unavailable('Page changed during script load. Call browser_snapshot again.')
         }
       }
       return await dispatchOnce(
@@ -1400,7 +1417,7 @@ function validateFrameTarget(call: ToolCall, frames: TabFrame[]): ToolAnswer | u
   const frameId = requestedFrame(call.args)
   if (frameId < 0) return { ok: false, error: { code: 'action-failed', message: 'frame must be a non-negative integer.' } }
   if (!frames.some((frame) => frame.frameId === frameId)) {
-    return unavailable(`Frame ${frameId} does not exist or has navigated. Call browser_snapshot again.`)
+    return unavailable(`Frame ${frameId} unavailable. Call browser_snapshot again.`)
   }
   return undefined
 }
@@ -1418,12 +1435,12 @@ function validateElementTarget(call: ToolCall, tabId: number, frames: TabFrame[]
   // A selector or "the focused element" is self-contained; only
   // a snapshot index needs a snapshot of the same document to resolve.
   if (!INDEX_TARGETED_TOOLS.has(call.name)) return undefined
-  if (call.args.index === undefined) return undefined
+  if (call.args.index === undefined && call.args.ref === undefined) return undefined
   const frameId = requestedFrame(call.args)
   const frame = frames.find((candidate) => candidate.frameId === frameId)
   const snapshotted = snapshotDocumentsByTab.get(tabId)?.get(frameId)
   if (frame === undefined || snapshotted === undefined || snapshotted !== frameDocumentKey(frame)) {
-    return unavailable('The element reference does not belong to the current document. Call browser_snapshot again for current frame and index values.')
+    return unavailable('Stale element. Call browser_snapshot again for frame and index.')
   }
   return undefined
 }

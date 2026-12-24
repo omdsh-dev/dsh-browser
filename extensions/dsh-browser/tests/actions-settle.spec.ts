@@ -77,7 +77,7 @@ describe('navigation action responses', () => {
       ids,
       budget: { maxItems: 20, maxForms: 10, maxChars: 2_000 },
     })).resolves.toMatchObject({
-      text: expect.stringContaining('Clicked link [1]'),
+      text: expect.stringContaining('Clicked link e1'),
       navigationPending: true,
     })
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }))

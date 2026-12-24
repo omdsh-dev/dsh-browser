@@ -30,22 +30,24 @@ export const BROWSER_CONTEXT_KIND = 'browser-context' as const
 const DEFAULT_MAX_PENDING = 32
 
 const FOLLOW_SNAPSHOT_PREAMBLE =
-  'The user chose to follow the newly active browser tab. The browser page context was refreshed immediately after that choice.'
+  'User followed this tab. Reuse this browser_snapshot and its indices/refs unless context is missing.'
+
+const NAMED_SNAPSHOT_GUIDANCE =
+  'Reuse this browser_snapshot and its indices/refs unless context is missing.'
 
 /** Build one immutable context message from a captured browser snapshot. */
-export function createBrowserSnapshotMessage(snapshot: string, preamble = FOLLOW_SNAPSHOT_PREAMBLE): UserMessage {
-  const lead = preamble.trim() === '' ? FOLLOW_SNAPSHOT_PREAMBLE : preamble.trim()
-  const text = [
-    lead,
-    'The following is an already completed browser_snapshot of the current page. Use its stable indices directly for the next request; do not take an immediate duplicate snapshot unless required context is missing.',
-    snapshot,
-  ].join('\n\n')
+export function createBrowserSnapshotMessage(snapshot: string, preamble?: string): UserMessage {
+  const custom = preamble?.trim()
+  const isNamed = custom !== undefined && custom !== ''
+  const text = isNamed
+    ? [custom, NAMED_SNAPSHOT_GUIDANCE, snapshot].join('\n\n')
+    : [FOLLOW_SNAPSHOT_PREAMBLE, snapshot].join('\n\n')
   return createUserMessage({
     content: [{ type: 'text', text }],
     source: {
       kind: BROWSER_CONTEXT_KIND,
       form: 'snapshot',
-      sections: [{ name: 'browser-page', text }],
+      sections: [{ name: isNamed ? 'browser-named-page' : 'browser-page', text }],
     },
   })
 }
@@ -56,12 +58,22 @@ interface PendingBrowserSnapshot {
   preamble?: string
 }
 
-/** Supersede pending tab context through the durable Inbox command surface. */
+interface PendingSessionSnapshots {
+  follow?: PendingBrowserSnapshot
+  named: PendingBrowserSnapshot[]
+}
+
+const MAX_NAMED_PER_SESSION = 8
+
+/** Supersede pending follow-tab context while preserving explicit `@` page reads. */
 function injectLatestSnapshot(agent: Agent, pending: PendingBrowserSnapshot): void {
-  for (const message of agent.inbox.nextStep) {
-    if (message.source.kind === BROWSER_CONTEXT_KIND
-      && message.source.form === 'snapshot') {
-      agent.inbox.remove(message.id)
+  if (pending.preamble === undefined) {
+    for (const message of agent.inbox.nextStep) {
+      if (message.source.kind === BROWSER_CONTEXT_KIND
+        && message.source.form === 'snapshot'
+        && message.source.sections?.some(section => section.name === 'browser-page')) {
+        agent.inbox.remove(message.id)
+      }
     }
   }
   agent.inject(createBrowserSnapshotMessage(pending.snapshot, pending.preamble))
@@ -69,7 +81,7 @@ function injectLatestSnapshot(agent: Agent, pending: PendingBrowserSnapshot): vo
 
 /** Deliver followed-page snapshots to live or not-yet-materialized Agents. */
 export class BrowserContextInjector {
-  private readonly pending = new Map<string, PendingBrowserSnapshot>()
+  private readonly pending = new Map<string, PendingSessionSnapshots>()
 
   constructor(
     private readonly agents: Pick<AgentRegistry, 'get'>,
@@ -80,11 +92,12 @@ export class BrowserContextInjector {
     }
   }
 
-  /** Inject now when possible; otherwise retain the newest snapshot per session. */
+  /** Inject now when possible; otherwise retain pending snapshots per session. */
   inject(sessionId: string, snapshot: string, preamble?: string): 'injected' | 'queued' {
-    const pending: PendingBrowserSnapshot = preamble === undefined || preamble.trim() === ''
+    const trimmed = preamble?.trim()
+    const pending: PendingBrowserSnapshot = trimmed === undefined || trimmed === ''
       ? { snapshot }
-      : { snapshot, preamble: preamble.trim() }
+      : { snapshot, preamble: trimmed }
     const agent = this.agents.get(sessionId as Parameters<AgentRegistry['get']>[0])
     if (agent !== undefined) {
       this.pending.delete(sessionId)
@@ -92,23 +105,33 @@ export class BrowserContextInjector {
       return 'injected'
     }
 
-    // Refresh insertion order when the same provisional session follows again.
+    const existing = this.pending.get(sessionId) ?? { named: [] }
+    if (pending.preamble === undefined) {
+      existing.follow = pending
+    } else {
+      existing.named.push(pending)
+      if (existing.named.length > MAX_NAMED_PER_SESSION) {
+        existing.named.splice(0, existing.named.length - MAX_NAMED_PER_SESSION)
+      }
+    }
+    // Refresh insertion order when the same provisional session receives another snapshot.
     this.pending.delete(sessionId)
     while (this.pending.size >= this.maxPending) {
       const oldest = this.pending.keys().next().value as string | undefined
       if (oldest === undefined) break
       this.pending.delete(oldest)
     }
-    this.pending.set(sessionId, pending)
+    this.pending.set(sessionId, existing)
     return 'queued'
   }
 
   /** Flush one provisional session at the supported Agent startup boundary. */
   activate(agent: Agent): boolean {
     const sessionId = String(agent.id)
-    const pending = this.pending.get(sessionId)
-    if (pending === undefined) return false
-    injectLatestSnapshot(agent, pending)
+    const entry = this.pending.get(sessionId)
+    if (entry === undefined) return false
+    if (entry.follow !== undefined) injectLatestSnapshot(agent, entry.follow)
+    for (const named of entry.named) injectLatestSnapshot(agent, named)
     this.pending.delete(sessionId)
     return true
   }
