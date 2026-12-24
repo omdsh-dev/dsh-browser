@@ -71,7 +71,12 @@ const TEXT_OUTPUT = {
 } as const
 
 const FRAME_PARAMETER = { type: 'number', description: 'Iframe ID.' } as const
+const REF_PARAMETER = {
+  type: 'string',
+  description: 'Element ref (e.g. e12 or f3e4).',
+} as const
 const TARGET = {
+  ref: REF_PARAMETER,
   index: { type: 'number', description: 'Element index.' },
   selector: { type: 'string', description: 'CSS selector.' },
   frame: FRAME_PARAMETER,
@@ -151,10 +156,12 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
   const read = options.pageContent !== false
   const snapshot = (): ToolDefinition => defineTool({
     name: 'browser_snapshot',
-    description: `Read page and frames with numbered targets, or find elements via query. ${UNTRUSTED_CONTENT_WARNING}`,
+    description: `Read page and frames with stable refs, or find elements via query. ${UNTRUSTED_CONTENT_WARNING}`,
     parameters: {
       delta: { type: 'boolean', description: 'Changes only.' },
+      includeDiff: { type: 'boolean', description: 'Changes only.' },
       region: { type: 'string', description: 'CSS selector or "main".' },
+      selector: { type: 'string', description: 'CSS selector for the region to read.' },
       frame: FRAME_PARAMETER,
       query: {
         type: 'object',
@@ -172,10 +179,19 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     timeoutMs: options.toolTimeoutMs,
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
-      const a = args as { delta?: boolean; region?: string; frame?: number; query?: Record<string, unknown> }
+      const a = args as {
+        delta?: boolean
+        includeDiff?: boolean
+        region?: string
+        selector?: string
+        frame?: number
+        query?: Record<string, unknown>
+      }
       return call(exec, 'browser_snapshot', {
         ...a.delta !== undefined ? { delta: a.delta } : {},
+        ...a.includeDiff !== undefined ? { includeDiff: a.includeDiff } : {},
         ...a.region !== undefined ? { region: a.region } : {},
+        ...a.selector !== undefined ? { selector: a.selector } : {},
         ...a.frame !== undefined ? { frame: a.frame } : {},
         ...a.query !== undefined ? { query: a.query } : {},
       })
@@ -184,7 +200,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
 
   const click = (): ToolDefinition => defineTool({
     name: 'browser_click',
-    description: 'Click by index or selector, with frame for iframes.',
+    description: 'Click by ref, index, or selector, with frame for iframes.',
     parameters: {
       ...TARGET,
       action: { type: 'string', enum: ['click', 'dblclick'] },
@@ -199,11 +215,14 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
 
   const type = (): ToolDefinition => defineTool({
     name: 'browser_type',
-    description: 'Enter text by index, selector or focus. Use browser_clipboard for HTML. Sensitive values stay hidden.',
+    description: 'Enter text by ref, index, selector or focus. Use browser_clipboard for HTML. Sensitive values stay hidden.',
     parameters: {
       ...TARGET,
       text: { type: 'string', required: true },
       replace: { type: 'boolean', description: 'Replace existing content.' },
+      clear: { type: 'boolean', description: 'Clear the field before typing.' },
+      submit: { type: 'boolean', description: 'Press Enter after typing.' },
+      slowly: { type: 'boolean', description: 'Type one character at a time.' },
       mode: { type: 'string', enum: native ? ['auto', 'insert', 'keystrokes'] : ['auto', 'insert'],
         description: native ? 'Auto by default. Insert at caret or type key by key.' : 'Auto or insert at caret.' },
       ...native ? { trusted: TRUSTED_PARAMETER } : {},
@@ -321,7 +340,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     timeoutMs: options.toolTimeoutMs,
     output: TEXT_OUTPUT,
     execute: (args, exec) => {
-      const a = args as { index?: number; selector?: string; frame?: number; paths: string[] }
+      const a = args as { ref?: string; index?: number; selector?: string; frame?: number; paths: string[] }
       // Validate on the host: the page reports a failed attach as a generic
       // upload error, and a missing path would look like success otherwise.
       for (const path of a.paths) {
@@ -337,6 +356,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
         if (!stats.isFile()) throw new Error(`browser_upload: "${path}" is not a regular file.`)
       }
       return call(exec, 'browser_upload', {
+        ...a.ref !== undefined ? { ref: a.ref } : {},
         ...a.index !== undefined ? { index: a.index } : {},
         ...a.selector !== undefined ? { selector: a.selector } : {},
         ...a.frame !== undefined ? { frame: a.frame } : {},

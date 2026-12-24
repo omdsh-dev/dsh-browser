@@ -422,7 +422,7 @@ describe('background bridge lifecycle', () => {
     await vi.waitFor(() => {
       expect(first.sent).toContainEqual(expect.objectContaining({ t: 'caps.update' }))
     })
-    const update = first.sent.findLast((frame) => (frame as { t?: string }).t === 'caps.update') as { caps: Record<string, unknown> }
+    const update = [...first.sent].reverse().find((frame) => (frame as { t?: string }).t === 'caps.update') as { caps: Record<string, unknown> }
     expect(update.caps.devTools).toBeUndefined()
     expect(FakeWebSocket.instances).toHaveLength(1)
   })

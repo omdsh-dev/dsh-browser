@@ -13,6 +13,7 @@
  */
 
 import { accessibleName } from './extract.ts'
+import { formatElementRef } from '../shared/element-ref.ts'
 
 /** One locator request as supplied by the model. */
 export interface LocatorQuery {
@@ -302,7 +303,7 @@ export function findElements(query: LocatorQuery): FoundElement[] {
 }
 
 /** Build the model-facing query result text. */
-export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf: (el: Element) => number | undefined): string {
+export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf: (el: Element) => number | undefined, frameId = 0): string {
   const description = query.selector !== undefined
     ? `selector "${query.selector}"`
     : query.text !== undefined
@@ -314,7 +315,7 @@ export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf:
   const lines = [`Found ${found.length} element(s) matching ${description}:`]
   for (const item of found) {
     const index = indexOf(item.element)
-    const identity = index === undefined ? '-' : `[${index}]`
+    const identity = index === undefined ? '-' : `${formatElementRef(index, frameId)}`
     const state = [
       item.visible ? undefined : 'hidden',
       item.editable ? 'editable' : undefined,
@@ -323,6 +324,6 @@ export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf:
     const label = item.label.length > LABEL_MAX_CHARS ? `${item.label.slice(0, LABEL_MAX_CHARS - 1)}…` : item.label
     lines.push(`  ${identity} ${item.role} "${label}" · selector=${item.selector}${state === '' ? '' : ` · ${state}`}`)
   }
-  lines.push('Click by index, else selector.')
+  lines.push('Act on a ref from this list. If a ref is missing, use the selector.')
   return lines.join('\n')
 }

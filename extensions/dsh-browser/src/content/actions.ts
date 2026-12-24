@@ -16,6 +16,8 @@ import type { ElementIds } from './ids.ts'
 import { dispatchPaste } from './paste.ts'
 import type { SnapshotBudget } from './snapshot.ts'
 import { buildSnapshot, renderSnapshot } from './snapshot.ts'
+import { formatElementRef, parseElementRef } from '../shared/element-ref.ts'
+import { dispatchPageVisibleKey } from './page-key.ts'
 
 /** A settled action result. */
 export interface ActionResult {
@@ -125,10 +127,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms) })
 }
 
+function localRefId(value: unknown): number | undefined {
+  return parseElementRef(value)?.id
+}
+
 function elementOrThrow(ids: ElementIds, index: number): Element {
   const el = ids.elementByIndex(index)
   if (el === undefined) {
-    throw new ActionError('action-failed', `Element [${index}] does not exist; the page may have changed. Call browser_snapshot again to get current indices.`)
+    throw new ActionError('action-failed', `Ref ${formatElementRef(index)} is stale or unknown. Call browser_snapshot again.`)
   }
   return el
 }
@@ -153,15 +159,16 @@ export class ActionError extends Error {
  * @returns the addressed element.
  */
 export function resolveActionTarget(args: Record<string, unknown>, ids: ElementIds): Element {
-  const hasIndex = args.index !== undefined
+  const refId = localRefId(args.ref)
+  const hasIndex = args.index !== undefined || refId !== undefined
   const selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
   if (hasIndex && selector !== undefined) {
-    throw new ActionError('bad-args', 'Provide either index or selector, not both.')
+    throw new ActionError('bad-args', 'Provide either ref or selector, not both.')
   }
   if (!hasIndex && selector === undefined) {
-    throw new ActionError('bad-args', 'Provide index or selector.')
+    throw new ActionError('bad-args', 'Provide ref or selector.')
   }
-  if (hasIndex) return elementOrThrow(ids, numberArg(args, 'index'))
+  if (hasIndex) return elementOrThrow(ids, refId ?? numberArg(args, 'index'))
   let found: Element | null
   try {
     found = document.querySelector(selector as string)
@@ -195,6 +202,8 @@ export interface ActionContext {
   budget: SnapshotBudget
   /** Enabled only when the background may share page content without another approval. */
   includePageDelta?: boolean
+  /** Chrome frame id used when rendering snapshot refs. */
+  frameId?: number
 }
 
 /** Run one named action with its args. */
@@ -206,7 +215,10 @@ export async function runAction(action: string, args: Record<string, unknown>, c
       return clickAction(args, ctx)
     case 'browser_type':
       return typeAction(args, ctx)
+    case 'browser_fill':
+      return typeAction({ ...args, clear: true, replace: true }, ctx)
     case 'browser_press':
+    case 'browser_press_key':
       return pressAction(args, ctx)
     case 'browser_scroll':
       return scrollAction(args, ctx)
@@ -237,14 +249,16 @@ function snapshotAction(args: Record<string, unknown>, ctx: ActionContext): Acti
     try {
       const query = parseLocatorQuery(args.query)
       const found = findElements(query)
-      return { text: renderFound(found, query, (el) => ctx.ids.indexOf(el)) }
+      return { text: renderFound(found, query, (el) => ctx.ids.indexOf(el), ctx.frameId) }
     } catch (error: unknown) {
       if (error instanceof LocatorError) throw new ActionError('bad-args', error.message)
       throw error instanceof Error ? error : new ActionError('action-failed', String(error))
     }
   }
-  const delta = args.delta === true
-  const region = typeof args.region === 'string' && args.region !== '' ? args.region : undefined
+  const delta = args.delta === true || args.includeDiff === true
+  const region = typeof args.region === 'string' && args.region !== ''
+    ? args.region
+    : typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
   // A region that matches nothing must not look like an empty page.
   let regionMiss = false
   if (region !== undefined) {
@@ -255,7 +269,7 @@ function snapshotAction(args: Record<string, unknown>, ctx: ActionContext): Acti
     }
   }
   // 基线在每次快照后都更新：delta 调用才能相对上一次（无论是否 delta）比较。
-  const view = buildSnapshot(ctx.ids, { delta, region, budget: ctx.budget }, lastSnapshot)
+  const view = buildSnapshot(ctx.ids, { delta, region, frameId: ctx.frameId ?? 0, budget: ctx.budget }, lastSnapshot)
   lastSnapshot = view
   const rendered = renderSnapshot(view, delta)
   return {
@@ -276,7 +290,7 @@ function resetDeltaState(): void {
 /** Attach the settled page change while retaining the full view as the next delta baseline. */
 function withPageDelta(text: string, ctx: ActionContext): ActionResult {
   if (ctx.includePageDelta !== true || lastSnapshot === null) return { text }
-  const view = buildSnapshot(ctx.ids, { delta: true, budget: ctx.budget }, lastSnapshot)
+  const view = buildSnapshot(ctx.ids, { delta: true, frameId: ctx.frameId ?? 0, budget: ctx.budget }, lastSnapshot)
   lastSnapshot = view
   return {
     text,
@@ -288,8 +302,9 @@ function withPageDelta(text: string, ctx: ActionContext): ActionResult {
 function targetLabel(args: Record<string, unknown>, el: Element): string {
   // Selector- and focus-targeted calls have no index at all; reading through
   // `numberArg` here used to throw before the action even ran.
+  if (typeof args.ref === 'string' && args.ref !== '') return args.ref
   const index = args.index
-  if (typeof index === 'number' && Number.isInteger(index) && index >= 0) return `[${index}]`
+  if (typeof index === 'number' && Number.isInteger(index) && index >= 0) return formatElementRef(index)
   const selector = typeof args.selector === 'string' ? args.selector : ''
   return `${el.tagName.toLowerCase()} (${selector})`
 }
@@ -503,16 +518,18 @@ function typeIntoContentEditable(el: HTMLElement, text: string, replace: boolean
 
 async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
   const text = typeof args.text === 'string' ? args.text : ''
-  if (text === '') throw new ActionError('bad-args', 'text must not be empty.')
+  if (text === '' && args.clear !== true && args.replace !== true) {
+    throw new ActionError('bad-args', 'text must not be empty.')
+  }
   const mode = args.mode
-  if (mode !== undefined && mode !== 'auto' && mode !== 'insert') {
+  if (mode !== undefined && mode !== 'auto' && mode !== 'insert' && mode !== 'keystrokes') {
     throw new ActionError(
       'input-unavailable',
       `type mode "${String(mode)}" needs the trusted input channel, which the browser routes through its debugger.`,
     )
   }
-  const replace = args.replace === true
-  const focusedOnly = args.index === undefined && args.selector === undefined
+  const replace = args.replace === true || args.clear === true
+  const focusedOnly = args.index === undefined && args.ref === undefined && args.selector === undefined
   const el = focusedOnly ? document.activeElement : resolveActionTarget(args, ctx.ids)
   if (!(el instanceof Element)) {
     throw new ActionError('action-failed', 'No element has focus; click the target first or pass index or selector.')
@@ -525,6 +542,9 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
       if (start === null || end === null) throw new ActionError('action-failed', 'This input does not expose a text selection.')
       setNativeValue(el, `${el.value.slice(0, start)}${text}${el.value.slice(end)}`)
       el.setSelectionRange(start + text.length, start + text.length)
+    } else if (args.slowly === true) {
+      if (replace) setNativeValue(el, '')
+      for (const char of text) setNativeValue(el, `${el.value}${char}`)
     } else {
       setNativeValue(el, replace ? text : `${el.value}${text}`)
     }
@@ -532,6 +552,12 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
     typeIntoContentEditable(el, text, replace, mode === 'insert')
   } else {
     throw new ActionError('action-failed', `Element ${label} is not editable (${el.tagName.toLowerCase()}).`)
+  }
+  if (args.submit === true && el instanceof HTMLElement) {
+    await dispatchPageVisibleKey(el, 'Enter')
+    if (el instanceof HTMLInputElement && el.form !== null) {
+      el.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    }
   }
   await waitForPageSettled(TYPE_SETTLE)
   return withPageDelta(`Entered ${text.length} characters into ${label}.`, ctx)
@@ -560,23 +586,15 @@ async function pressAction(args: Record<string, unknown>, ctx: ActionContext): P
       modifiers.push(value)
     }
   }
-  if (args.index !== undefined || args.selector !== undefined) {
+  if (args.index !== undefined || args.ref !== undefined || args.selector !== undefined) {
     const el = resolveActionTarget(args, ctx.ids)
     if (el instanceof HTMLElement) el.focus()
   }
   const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
-  const init: KeyboardEventInit = {
-    key,
-    bubbles: true,
-    cancelable: true,
-    altKey: modifiers.includes('Alt'),
-    ctrlKey: modifiers.includes('Control'),
-    metaKey: modifiers.includes('Meta'),
-    shiftKey: modifiers.includes('Shift'),
-  }
+  const keydown = action !== 'up'
+  const keyup = action !== 'down'
   for (let count = 0; count < repeat; count += 1) {
-    if (action !== 'up') target.dispatchEvent(new KeyboardEvent('keydown', init))
-    if (action !== 'down') target.dispatchEvent(new KeyboardEvent('keyup', init))
+    await dispatchPageVisibleKey(target, key, { modifiers, keydown, keyup })
   }
   if (key === 'Enter' && action !== 'up' && target instanceof HTMLInputElement && target.form !== null) {
     target.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -597,10 +615,10 @@ async function clipboardPasteAction(args: Record<string, unknown>, ctx: ActionCo
   const text = typeof args.text === 'string' ? args.text : ''
   if (text === '') throw new ActionError('bad-args', 'text must not be empty when pasting.')
   const html = typeof args.html === 'string' && args.html !== '' ? args.html : undefined
-  const focusedOnly = args.index === undefined && args.selector === undefined
+  const focusedOnly = args.index === undefined && args.ref === undefined && args.selector === undefined
   const el = focusedOnly ? document.activeElement : resolveActionTarget(args, ctx.ids)
   if (!(el instanceof Element)) {
-    throw new ActionError('action-failed', 'No element has focus; click the paste target first or pass index or selector.')
+    throw new ActionError('action-failed', 'No element has focus; click the paste target first or pass ref or selector.')
   }
   if (el instanceof HTMLElement) el.focus()
   const accepted = dispatchPaste(el, { text, ...(html === undefined ? {} : { html }) })

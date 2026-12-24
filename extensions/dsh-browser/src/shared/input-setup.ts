@@ -10,8 +10,8 @@
 
 /** What the background asks a frame to prepare before trusted input. */
 export type InputSetupRequest =
-  | { op: 'prepare'; index?: number; selector?: string; select?: 'none' | 'contents' | 'end' }
-  | { op: 'upload-mark'; token: string; index?: number; selector?: string }
+  | { op: 'prepare'; index?: number; ref?: string; selector?: string; select?: 'none' | 'contents' | 'end' }
+  | { op: 'upload-mark'; token: string; index?: number; ref?: string; selector?: string }
   | { op: 'upload-clear'; token: string }
 
 /** Result of one setup request. */

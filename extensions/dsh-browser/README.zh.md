@@ -4,17 +4,17 @@
 
 dsh 的**浏览器操作端**：让模型直接读取并操作你在浏览器里打开的页面——抓取内容、点击元素、填写表单、滚动与导航，全部在真实页面执行、登录态保留。侧边栏面板是与模型对话的入口。
 
-浏览器页面以结构化文本和带编号的交互元素清单呈现。`browser_screenshot` 也可经批准后截取受控页面的可视区域。DSH 宿主声明图片能力时，侧栏接收 PNG、JPEG、WebP 和 GIF，并渲染会话中的持久图片附件。
+浏览器页面以结构化文本和带编号的交互元素清单呈现，每个控件保留稳定的 ref。`browser_screenshot` 也可经批准后截取受控页面的可视区域，截图不能代替这些 ref。DSH 宿主声明图片能力时，侧栏接收 PNG、JPEG、WebP 和 GIF，并渲染会话中的持久图片附件。
 
 ## 模型能做什么
 
 | 能力 | 动作 | 说明 |
 |---|---|---|
-| 读取页面 | `browser_snapshot` | 标题/URL/正文/编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`frame` 单读 iframe，`query` 定位任意元素并给出选择器 |
+| 读取页面 | `browser_snapshot` | 标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`frame` 单读 iframe，`query` 定位任意元素并给出 ref 和选择器 |
 | 截取可视区域 | `browser_screenshot` | 捕获可见像素，不遮盖字段；除非启用了完全控制，否则需要截图审批 |
-| 点击 | `browser_click` | 按编号或选择器点击、双击；支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 输入文本，`replace` 清空重填；`mode` 选择光标插入或逐字符按键 |
-| 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键 |
+| 点击 | `browser_click` | 按 ref 或选择器点击、双击；支持鼠标按键和修饰键 |
+| 文本 | `browser_type` | 按 ref 输入文本，`replace` 或 `clear` 清空重填；`submit` 随后按下 Enter；`mode` 选择光标插入或逐字符按键 |
+| 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键；可选 ref 会先聚焦目标 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 / 文件 | `browser_clipboard` / `browser_upload` | 写入或粘贴文本与富文本；把本机文件附加到 file input |
 | 导航 | `browser_navigate` | `action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload`。 |

@@ -99,10 +99,10 @@ Each `respond` carries a globally unique transport id as well as the host intera
 
 | Tool | Purpose |
 |---|---|
-| `browser_snapshot` | Structured text snapshot (title/URL/main/inventory/forms); `delta: true` returns only changes, `frame` reads one iframe, and `query` locates elements by text/selector/role and returns their selectors. |
-| `browser_click` | Click or double-click by index or selector; supports mouse buttons and modifiers. |
-| `browser_type` | Enter text by index/selector or into the focused element; `replace` selects existing content first, and `mode` chooses caret insertion or per-character keys. |
-| `browser_press` | Single keys or chords (`modifiers`), `action: down/up` to hold a key across calls, `repeat` to repeat. |
+| `browser_snapshot` | Structured text snapshot (title/URL/main/inventory/forms). Each control has a stable ref. `delta: true` returns only changes, `frame` reads one iframe, and `query` locates elements by text/selector/role and returns their refs and selectors. |
+| `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers. |
+| `browser_type` | Enter text by ref or into the focused element; `replace` or `clear` selects existing content first, `submit` presses Enter, and `mode` chooses caret insertion or per-character keys. |
+| `browser_press` | Single keys or chords (`modifiers`), an optional ref to focus first, `action: down/up` to hold a key across calls, `repeat` to repeat. |
 | `browser_clipboard` / `browser_upload` | Write/paste text and rich HTML; attach local files to a file input (Chrome and Edge for system paste and upload). |
 | `browser_scroll` | Scroll the page or the iframe identified by `frame`. |
 | `browser_screenshot` | Capture the visible viewport. Fields remain visible. |

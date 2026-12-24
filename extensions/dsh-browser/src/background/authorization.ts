@@ -102,6 +102,7 @@ function summarizeDevToolsAction(call: ToolCall, locale: UiLocale): string {
 
 /** A short, non-secret hint about which element a call targets. */
 function inlineArg(call: ToolCall): string {
+  if (typeof call.args.ref === 'string' && call.args.ref !== '') return safeInline(call.args.ref)
   if (typeof call.args.selector === 'string' && call.args.selector !== '') return safeInline(call.args.selector)
   if (typeof call.args.index === 'number') {
     const frame = typeof call.args.frame === 'number' && call.args.frame !== 0 ? `, frame ${call.args.frame}` : ''
@@ -221,12 +222,16 @@ function summarizeAction(call: ToolCall, locale: UiLocale): string {
   const index = typeof call.args.index === 'number' ? call.args.index : '?'
   switch (call.name) {
     case 'browser_click': {
-      const target = typeof call.args.selector === 'string'
-        ? `selected element (${safeInline(call.args.selector)})`
-        : `element [${index}]`
-      const targetZh = typeof call.args.selector === 'string'
-        ? `选择器元素（${safeInline(call.args.selector)}）`
-        : `元素 [${index}]`
+      const target = typeof call.args.ref === 'string' && call.args.ref !== ''
+        ? `element ${safeInline(call.args.ref)}`
+        : typeof call.args.selector === 'string'
+          ? `selected element (${safeInline(call.args.selector)})`
+          : `element [${index}]`
+      const targetZh = typeof call.args.ref === 'string' && call.args.ref !== ''
+        ? `元素 ${safeInline(call.args.ref)}`
+        : typeof call.args.selector === 'string'
+          ? `选择器元素（${safeInline(call.args.selector)}）`
+          : `元素 [${index}]`
       const gesture = typeof call.args.action === 'string' && call.args.action !== 'click' ? ` ${call.args.action}` : ''
       return localized(locale, `${gesture.trim() === '' ? 'Click' : gesture.trim()} ${target}${frame}`, `${gesture === '' ? '点击' : gesture.trim()} ${targetZh}${frame}`)
     }

@@ -32,7 +32,7 @@ const DEFAULT_MAX_PENDING = 32
 /** Build one immutable context message from a captured browser snapshot. */
 export function createBrowserSnapshotMessage(snapshot: string): UserMessage {
   const text = [
-    'User followed this tab. Reuse this browser_snapshot and its indices unless context is missing.',
+    'User followed this tab. Reuse this browser_snapshot and its indices/refs unless context is missing.',
     snapshot,
   ].join('\n\n')
   return createUserMessage({

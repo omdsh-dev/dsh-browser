@@ -13,6 +13,7 @@
 import { accessibleName, collectInteractive, isInViewport, isVisible, mainText, pageText, truncate } from './extract.ts'
 import { ElementIds } from './ids.ts'
 import { isSensitiveField, maskValue } from './privacy.ts'
+import { formatElementRef } from '../shared/element-ref.ts'
 
 /** Role label per element kind (model-facing vocabulary). */
 function roleOf(el: Element): string {
@@ -65,6 +66,8 @@ export interface SnapshotView {
   main: string
   items: InventoryItem[]
   forms: FormFieldView[]
+  /** Chrome frame id used when rendering refs. */
+  frameId: number
   /** ids that changed since the last snapshot (delta mode). */
   changed: number[]
   /** ids that disappeared since the last snapshot (delta mode). */
@@ -88,6 +91,7 @@ export interface SnapshotBudget {
 export interface SnapshotOptions {
   delta?: boolean
   region?: string
+  frameId?: number
   budget: SnapshotBudget
 }
 
@@ -293,6 +297,7 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
     main: main.text,
     items,
     forms,
+    frameId: options.frameId ?? 0,
     changed: options.delta === true ? [...changed] : [],
     removed: options.delta === true ? removedIds : [],
     reindexed,
@@ -333,7 +338,7 @@ function capRendered(text: string, budgetChars: number): string {
   return `${text.slice(0, budgetChars)}…(truncated to the snapshot character budget)`
 }
 
-function renderItem(item: InventoryItem): string {
+function renderItem(item: InventoryItem, frameId: number): string {
   const state = [
     item.disabled === true ? 'disabled' : undefined,
     item.checked === undefined ? undefined : item.checked ? 'checked' : 'unchecked',
@@ -341,15 +346,15 @@ function renderItem(item: InventoryItem): string {
   ].filter((value) => value !== undefined).join('/')
   const stateText = state === '' ? '' : ` [${state}]`
   const hrefText = item.href !== undefined ? ` → ${item.href}` : ''
-  return `  [${item.index}] ${item.role} "${item.name}"${stateText}${hrefText}`
+  return `  [${item.index}] ${item.role} "${item.name}" [ref=${formatElementRef(item.index, frameId)}]${stateText}${hrefText}`
 }
 
-function renderForm(form: FormFieldView, includeIdentity: boolean): string {
+function renderForm(form: FormFieldView, includeIdentity: boolean, frameId: number): string {
   const identity = includeIdentity ? `${form.label} (${form.kind}) ` : ''
   const state = form.checked === undefined
     ? `value="${form.masked ? '••••' : form.value}"`
     : `checked=${String(form.checked)}`
-  return `  [${form.index}] ${identity}${state}${form.required === true ? ' required' : ''}`
+  return `  [${form.index}] [ref=${formatElementRef(form.index, frameId)}] ${identity}${state}${form.required === true ? ' required' : ''}`
 }
 
 function appendTruncationNotes(lines: string[], view: SnapshotView): void {
@@ -381,15 +386,17 @@ export function renderSnapshot(view: SnapshotView, delta: boolean, maxChars: num
     if (changedItems.length > 0) {
       lines.push('')
       lines.push('Changed interactive elements:')
-      for (const item of changedItems) lines.push(renderItem(item))
+      for (const item of changedItems) lines.push(renderItem(item, view.frameId))
     }
     if (changedForms.length > 0) {
       lines.push('')
       lines.push('Changed form fields:')
       const renderedItems = new Set(changedItems.map((item) => item.index))
-      for (const form of changedForms) lines.push(renderForm(form, !renderedItems.has(form.index)))
+      for (const form of changedForms) lines.push(renderForm(form, !renderedItems.has(form.index), view.frameId))
     }
-    if (view.removed.length > 0) lines.push(`Removed elements: ${view.removed.join(', ')}`)
+    if (view.removed.length > 0) {
+      lines.push(`Removed elements: ${view.removed.map((id) => formatElementRef(id, view.frameId)).join(', ')}`)
+    }
     if (view.changed.length === 0 && view.removed.length === 0) lines.push('(No visible changes.)')
     appendTruncationNotes(lines, view)
     return capRendered(lines.join('\n'), maxChars)
@@ -405,14 +412,14 @@ export function renderSnapshot(view: SnapshotView, delta: boolean, maxChars: num
   if (view.items.length > 0) {
     lines.push('')
     lines.push('Interactive elements:')
-    for (const item of view.items) lines.push(renderItem(item))
+    for (const item of view.items) lines.push(renderItem(item, view.frameId))
   }
   if (view.forms.length > 0) {
     lines.push('')
     lines.push('Form fields:')
     const renderedItems = new Set(view.items.map((item) => item.index))
     for (const form of view.forms) {
-      lines.push(renderForm(form, !renderedItems.has(form.index)))
+      lines.push(renderForm(form, !renderedItems.has(form.index), view.frameId))
     }
   }
   appendTruncationNotes(lines, view)

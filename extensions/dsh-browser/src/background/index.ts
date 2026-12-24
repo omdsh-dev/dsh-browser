@@ -53,6 +53,8 @@ import { BridgeClient, type BridgeClaim, type BridgeProbeResult, type BridgeStat
 import { createRpc } from './rpc.ts'
 import { discoverInstances, planDiscovery, readBridgeConfig } from './discovery.ts'
 import { frameDocumentKey, listTabFrames } from './frames.ts'
+import { normalizeBrowserCall } from './browser-call.ts'
+import { dispatchPageKey, parsePageKeyRequest } from './page-key.ts'
 import {
   dispatchOpenTab,
   dispatchToolCall,
@@ -1466,6 +1468,17 @@ function isPageRead(name: string): boolean {
 /** Route one tool.call frame to the user-approved controlled tab. */
 function routeToolCall(call: ToolCall): void {
   if (bridge === null) return
+  const normalized = normalizeBrowserCall(call)
+  if ('ok' in normalized) {
+    bridge.send({
+      t: 'tool.result',
+      id: call.id,
+      ok: false,
+      error: normalized.error ?? { code: 'bad-args', message: 'The browser tool call could not be normalized.' },
+    })
+    return
+  }
+  call = normalized
   activeToolCalls.get(call.id)?.controller.abort()
   const controller = new AbortController()
   const unrestrictedAccess = unrestrictedAccessEnabled()
@@ -1958,6 +1971,18 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       selectionWatchRevision: selectionWatchRevision,
     })
     return
+  }
+  if (type === 'DSH_PAGE_KEY') {
+    const request = parsePageKeyRequest(message)
+    if (request === undefined) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    void dispatchPageKey(sender.tab.id, sender.frameId ?? 0, request).then(
+      (accepted) => { sendResponse({ ok: true, accepted }) },
+      () => { sendResponse({ ok: false, accepted: false }) },
+    )
+    return true
   }
   if (type !== 'DSH_SELECTION' || sender.tab === undefined) return
   recordSelection(sender.tab, sender.frameId ?? 0, (message as { selection?: unknown }).selection)
