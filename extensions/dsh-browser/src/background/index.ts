@@ -108,7 +108,8 @@ export interface Settings {
   unrestrictedBrowserAccess: boolean
   /**
    * High-privilege developer tools (element/CSS debugging, page JavaScript,
-   * network capture). Off by default. The origin allowlist cannot enable it.
+   * network capture). Off by default: while it is off the extension does not
+   * advertise the group, and the origin allowlist cannot enable it.
    */
   allowDevTools: boolean
   /** Origins whose state-changing actions may run without another prompt. */
@@ -562,9 +563,10 @@ async function persistSettings(next: Partial<Settings>): Promise<void> {
     devToolsEnabled = persisted.allowDevTools
     pageSharingEnabled = persisted.sharePageContent !== 'off'
     syncSelectionWatch()
+    // The switch offers the tools without attaching; the debugger attaches
+    // on demand when a developer-tools call actually needs it.
     if (devToolsEnabled) devTools.resume()
     bridge?.updateCapabilities(browserCapabilities())
-    if (changesDevTools && devToolsEnabled) await prewarmDevTools()
   }
   if (changesDevTools) broadcastDevToolsState()
 }
@@ -1627,6 +1629,17 @@ function cancelToolCall(id: string): void {
  */
 async function dispatchDevToolsTool(call: ToolCall, signal: AbortSignal): Promise<ToolAnswer> {
   if (signal.aborted) return devToolsCancelled()
+  // A stale tool list can still deliver a call after the setting turns off.
+  // Refuse it instead of prompting, because the model should not see the group.
+  if (!devToolsAllowed()) {
+    return {
+      ok: false,
+      error: {
+        code: 'action-failed',
+        message: 'Developer tools are disabled in Settings. Enable Allow developer tools to offer these tools to the model.',
+      },
+    }
+  }
   const target = await resolveToolTab(call.sessionId)
   if ('ok' in target) return target
   const activeCall = activeToolCalls.get(call.id)
@@ -1681,21 +1694,6 @@ function cancelDevToolsCalls(tabId?: number): void {
       call.controller.abort()
     }
   }
-}
-
-/**
- * Attach the debugger to the controlled tab as soon as the user enables the
- * allowance, so network capture sees traffic from the start instead of only
- * after the first devtools call.
- */
-async function prewarmDevTools(): Promise<void> {
-  await affinityReady
-  const target = await resolveToolTab()
-  if (!devToolsAllowed() || 'ok' in target || target.id === undefined) return
-  await devTools.prewarm(target.id).catch(() => {
-    // Attach is lazy by design: a tab that cannot be debugged right now only
-    // surfaces an error when a devtools call actually needs it.
-  })
 }
 
 function approvalFailureMessage(prompt: ApprovalPrompt, authorization: Exclude<ApprovalAuthorization, 'approved'>): string {
@@ -2495,16 +2493,19 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== BRIDGE_KEEPALIVE_ALARM) return
   void settingsReady.then(() => {
     if (persistentConnectionActive) {
-      if (bridge?.state !== 'connected' && bridge?.state !== 'connecting') return startBridge()
-      return
+      if (bridge?.state === 'connecting') return
+      if (bridge?.state === 'connected' && bridge.connected) return
+      return startBridge()
     }
     // 按需模式只在侧栏持有连接期间恢复，主动让出后等待用户操作。
     if (discoveryLatch === 'not-found') return
     if (panelPorts.size === 0) {
-      if (bridge === null || bridge.state !== 'connected') disarmBridgeKeepalive()
+      if (bridge === null || bridge.state !== 'connected' || !bridge.connected) disarmBridgeKeepalive()
       return
     }
-    if (bridge === null || bridge.state === 'reconnecting') return startBridge()
+    if (bridge === null || bridge.state === 'reconnecting' || (bridge.state === 'connected' && !bridge.connected)) {
+      return startBridge()
+    }
   })
 })
 

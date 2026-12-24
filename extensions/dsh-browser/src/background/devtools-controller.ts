@@ -16,6 +16,7 @@ import {
   DEVTOOLS_DOMAINS,
   debuggerApi,
   devToolsSupported,
+  type CdpDomain,
 } from './debugger-session.ts'
 import { createDebuggerBroker, type DebuggerBroker, type DebuggerLease } from './debugger-broker.ts'
 import { resolveDebuggerFrame } from './debugger-frame.ts'
@@ -116,8 +117,9 @@ export interface DevToolsController {
   /** Allow commands again after the user re-enables the setting. */
   resume(): void
   /**
-   * Attach to a tab ahead of any tool call so network capture starts before the
-   * page issues traffic. Only called once the user has enabled the allowance.
+   * Kept for callers that used to attach as soon as the allowance turned on.
+   * Enabling the switch no longer attaches: the debugger stays off the page
+   * until a developer-tools call needs it.
    */
   prewarm(tabId: number): Promise<void>
 }
@@ -128,6 +130,13 @@ interface TabContext {
   client?: CdpClient
   executionContext?: string
   lease: DebuggerLease
+  /** Whether this controller currently holds the shared debugger lease. */
+  held: boolean
+  /**
+   * Network capture was started explicitly. The lease stays held until stop,
+   * so traffic and console events keep arriving between calls.
+   */
+  capturePinned: boolean
   capture: NetworkCapture
   frames: FrameRegistry
   detachedReason?: string
@@ -229,20 +238,16 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
     }
   }
 
-  const contextFor = async (tabId: number): Promise<TabContext> => {
+  const contextFor = async (tabId: number, domains: readonly CdpDomain[]): Promise<TabContext> => {
     const existing = contexts.get(tabId)
     if (existing !== undefined) {
-      if (!existing.session.isAttached) {
-        // Only a real re-attach invalidates the capture; an already attached
-        // session keeps accumulating without losing the model's indices.
-        await attach(existing, !existing.capture.state().attached)
-      }
+      await hold(existing, domains)
       return existing
     }
     let lease: DebuggerLease
     try {
       lease = await broker.acquire(tabId, 'devtools', {
-        domains: DEVTOOLS_DOMAINS,
+        domains,
         listeners: listenersFor(tabId),
       })
     } catch (error: unknown) {
@@ -254,6 +259,8 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
       tabId,
       session: lease.session,
       lease,
+      held: true,
+      capturePinned: false,
       capture: new NetworkCapture(),
       frames: new FrameRegistry(),
       cdpEvents: {},
@@ -265,6 +272,7 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
       await afterAttach(context, true)
     } catch (error: unknown) {
       contexts.delete(tabId)
+      context.held = false
       await lease.release({ immediate: true })
       failureReason = error instanceof Error ? error.message : String(error)
       notify()
@@ -273,20 +281,65 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
     return context
   }
 
-  const attach = async (context: TabContext, resetCapture: boolean): Promise<void> => {
+  /**
+   * Take the debugger only for the call that needs it. A capture started on
+   * purpose keeps the lease, and a previous call that already released it
+   * acquires again without resetting a pinned log.
+   */
+  const hold = async (context: TabContext, domains: readonly CdpDomain[]): Promise<void> => {
+    if (context.held && context.session.isAttached) {
+      await context.session.enableDomains(domains)
+      context.domains = [...context.session.domains]
+      return
+    }
+    if (context.held) {
+      await attach(context, !context.capturePinned, domains)
+      return
+    }
+    clearFailure()
+    try {
+      const lease = await broker.acquire(context.tabId, 'devtools', {
+        domains,
+        listeners: listenersFor(context.tabId),
+      })
+      context.lease = lease
+      context.session = lease.session
+      context.held = true
+    } catch (error: unknown) {
+      failureReason = error instanceof Error ? error.message : String(error)
+      notify()
+      throw error
+    }
+    await afterAttach(context, !context.capturePinned)
+  }
+
+  const attach = async (context: TabContext, resetCapture: boolean, domains: readonly CdpDomain[]): Promise<void> => {
     // A new attempt supersedes whatever the previous one reported.
     clearFailure()
     try {
-      const session = await broker.reattach(context.tabId, 'devtools', DEVTOOLS_DOMAINS)
+      const session = await broker.reattach(context.tabId, 'devtools', domains)
       context.session = session
     } catch (error: unknown) {
       contexts.delete(context.tabId)
+      context.held = false
       await context.lease.release({ immediate: true })
       failureReason = error instanceof Error ? error.message : String(error)
       notify()
       throw error
     }
     await afterAttach(context, resetCapture)
+  }
+
+  /**
+   * Drop the page-visible debugger as soon as the call is done, unless the
+   * model started network capture and still needs events between calls.
+   */
+  const releaseUnlessCapturing = async (context: TabContext | undefined): Promise<void> => {
+    if (context === undefined || !context.held || context.capturePinned) return
+    context.held = false
+    context.capture.stop()
+    await context.lease.release({ immediate: true })
+    notify()
   }
 
   /** Post-attach bookkeeping shared by a fresh context and a re-attach. */
@@ -328,26 +381,28 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
     return target
   }
 
-  /** Resolve the controlled tab, or the given one when the caller knows it. */
-  const resolveTarget = async (tabId?: number, sessionId?: string): Promise<DevToolsTarget | undefined> => {
-    const target = await targetFor(sessionId)
-    if (target === undefined) return undefined
-    return tabId === undefined || target.tabId === tabId ? target : { tabId }
-  }
-
   /**
    * Resolve the tab context for one call, enforcing the user's allowance.
    * @throws {DevToolsError} when unsupported, disabled, or the tab is unknown.
    */
-  const requireContext = async (sessionId?: string, allowAttach = true, validate?: (target: DevToolsTarget) => Promise<void>): Promise<{ context?: TabContext; target?: DevToolsTarget }> => {
-    if (allowAttach) return requireAttachedContext(sessionId, validate)
+  const requireContext = async (
+    sessionId: string | undefined,
+    allowAttach: boolean,
+    validate: ((target: DevToolsTarget) => Promise<void>) | undefined,
+    domains: readonly CdpDomain[],
+  ): Promise<{ context?: TabContext; target?: DevToolsTarget }> => {
+    if (allowAttach) return requireAttachedContext(sessionId, validate, domains)
     if (!supported() || revoked) return {}
     const target = await targetFor(sessionId)
     const context = target === undefined ? undefined : contexts.get(target.tabId)
     return { ...(context === undefined ? {} : { context }), ...(target === undefined ? {} : { target }) }
   }
 
-  const requireAttachedContext = async (sessionId?: string, validate?: (target: DevToolsTarget) => Promise<void>): Promise<{ context: TabContext; target: DevToolsTarget }> => {
+  const requireAttachedContext = async (
+    sessionId: string | undefined,
+    validate: ((target: DevToolsTarget) => Promise<void>) | undefined,
+    domains: readonly CdpDomain[],
+  ): Promise<{ context: TabContext; target: DevToolsTarget }> => {
     if (!supported()) {
       throw new DevToolsError(
         'devtools-unavailable',
@@ -368,7 +423,7 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
       notify()
       throw new DevToolsError('devtools-unavailable', blocked)
     }
-    const context = await contextFor(target.tabId)
+    const context = await contextFor(target.tabId, domains)
     return { context, target }
   }
 
@@ -401,28 +456,22 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
       revoked = false
       notify()
     },
-    prewarm: async (tabId) => {
-      if (!supported() || revoked) {
-        throw new DevToolsError('devtools-unavailable', 'This browser build cannot provide developer tools.')
-      }
-      const target = await resolveTarget(tabId)
-      if (undebuggableReason(target?.url) !== undefined) {
-        // Enabling the switch is not itself a failed operation: an internal
-        // page simply has nothing to prewarm, and the first real call reports
-        // the reason if the user still has not moved to a debuggable tab.
-        clearFailure()
-        return
-      }
-      const context = await contextFor(tabId)
-      context.capture.start(tabId)
+    prewarm: async () => {
+      // The allowance alone must not attach. Runtime.enable and the debugging
+      // banner are page-visible, so they wait for a real developer-tools call.
+      clearFailure()
       notify()
     },
     handle: async (name, args, sessionId, validate) => {
       // `status` must answer without resolving or attaching to a tab, so the
       // panel can show capture state even when the debugger is detached.
       const readOnly = name === 'browser_devtools_network' && args.action === 'status'
+      const domains = domainsFor(name, args)
+      let context: TabContext | undefined
       try {
-        const { context, target } = await requireContext(sessionId, !readOnly, validate)
+        const resolved = await requireContext(sessionId, !readOnly, validate, domains)
+        context = resolved.context
+        const target = resolved.target
         if (target !== undefined) await validate?.(target)
         if (context === undefined || target === undefined) {
           // A status question is answerable from the shared state alone.
@@ -437,16 +486,22 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
           const frames = await listTabFrames(target.tabId, target.url)
           const frame = frames.find(candidate => candidate.frameId === frameId)
           if (frame === undefined) throw new Error(`Frame ${frameId} does not exist in the current page.`)
-          const resolved = await resolveDebuggerFrame(context.session, target.tabId, frame)
-          context.frames.bindFrame(frameId, resolved.frameId)
-          await resolved.client.send('DOM.enable')
-          await resolved.client.send('CSS.enable')
+          const frameContext = await resolveDebuggerFrame(context.session, target.tabId, frame)
+          context.frames.bindFrame(frameId, frameContext.frameId)
+          await frameContext.client.send('DOM.enable')
+          await frameContext.client.send('CSS.enable')
           await validate?.(target)
-          return finish(await dispatch({ ...context, client: resolved.client, executionContext: resolved.uniqueId }, target, name, { ...args, frame: 0 }))
+          const text = await dispatch({ ...context, client: frameContext.client, executionContext: frameContext.uniqueId }, target, name, { ...args, frame: 0 })
+          if (name === 'browser_devtools_network' && args.action === 'start') context.capturePinned = true
+          return finish(text)
         }
-        return finish(await dispatch(context, target, name, args))
+        const text = await dispatch(context, target, name, args)
+        if (name === 'browser_devtools_network' && args.action === 'start') context.capturePinned = true
+        return finish(text)
       } catch (error: unknown) {
         throw toToolError(error)
+      } finally {
+        await releaseUnlessCapturing(context)
       }
     },
   }
@@ -590,6 +645,8 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
     const action = typeof args.action === 'string' ? args.action : 'status'
     if (action === 'stop') {
       context.capture.stop()
+      context.capturePinned = false
+      context.held = false
       contexts.delete(context.tabId)
       // Release only this feature's hold: the shared attachment stays alive for
       // a trusted-input owner and is dropped when nobody needs it.
@@ -598,7 +655,7 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
       return renderCaptureState({ ...context.capture.state(), attached: false, tabId: target.tabId }, 'stop')
     }
     if (action === 'start') {
-      if (!context.session.isAttached) await attach(context, true)
+      if (!context.session.isAttached) await attach(context, true, DEVTOOLS_DOMAINS)
       else if (context.capture.state().attached !== true) context.capture.start(context.tabId)
       notify()
       return renderCaptureState(context.capture.state(), 'start')
@@ -717,6 +774,23 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
     if (error instanceof Error) return error
     return new Error(String(error))
   }
+}
+
+/**
+ * Domains one call needs. A selector lookup stays on DOM and CSS. Runtime is
+ * enabled only when the call evaluates page script or resolves an inventory
+ * index. Network capture keeps the full set, including Runtime, so console
+ * events still arrive while that capture stays attached.
+ */
+function domainsFor(name: string, args: Record<string, unknown>): readonly CdpDomain[] {
+  if (name === 'browser_devtools_network' || name === 'browser_devtools_list_requests' || name === 'browser_devtools_get_request' || name === 'browser_devtools_request_body') {
+    return DEVTOOLS_DOMAINS
+  }
+  if (name === 'browser_console_eval' || name === 'browser_console_logs') return ['Runtime']
+  const frame = numberArg(args.frame) ?? 0
+  const selector = typeof args.selector === 'string' && args.selector.trim() !== ''
+  const needsRuntime = frame !== 0 || (!selector && typeof args.index === 'number')
+  return needsRuntime ? ['DOM', 'CSS', 'Runtime'] : ['DOM', 'CSS']
 }
 
 /** Extract the element locator from raw tool arguments. */

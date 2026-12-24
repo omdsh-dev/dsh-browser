@@ -108,7 +108,7 @@ async function tool(name, args) {
 }
 
 async function owner(title) {
-  const result = await tool('browser_list_tabs', {})
+  const result = await tool('browser_tabs', { action: 'list' })
   return result.isError === false && JSON.stringify(result).includes(title)
 }
 
@@ -237,7 +237,7 @@ try {
   passed('an owner that stops answering heartbeats is released and an idle applicant can connect')
 
   let alpha = await launch('alpha')
-  assert.equal((await tool('browser_list_tabs', {})).isError, true)
+  assert.equal((await tool('browser_tabs', { action: 'list' })).isError, true)
   const initial = await openControl(alpha)
   await settings(initial, { persistentConnection: false, unrestrictedBrowserAccess: true, autoResumeSession: false })
   await waitFor(() => owner('Persistent Alpha'), 'on-demand connection')
@@ -245,7 +245,7 @@ try {
   assert.equal(await owner('Persistent Alpha'), true)
   await closeProfile(alpha)
   alpha = await launch('alpha')
-  assert.equal((await tool('browser_list_tabs', {})).isError, true)
+  assert.equal((await tool('browser_tabs', { action: 'list' })).isError, true)
   passed('default startup remains passive and closing a panel preserves an established connection')
 
   const enable = await openControl(alpha)
@@ -354,7 +354,7 @@ try {
 
   const approvalControl = await openControl(alpha)
   const controlledTabId = await approvalControl.evaluate(async origin => (await chrome.tabs.query({ url: `${origin}/alpha` }))[0].id, origin)
-  assert.equal((await tool('browser_follow_tab', { tabId: controlledTabId })).isError, false)
+  assert.equal((await tool('browser_tabs', { action: 'follow', tabId: controlledTabId })).isError, false)
   await settings(approvalControl, { unrestrictedBrowserAccess: false, sharePageContent: 'ask' })
   await approvalControl.close()
   const worker = alpha.context.serviceWorkers()[0]
@@ -399,7 +399,7 @@ try {
   await ui.close()
   await closeProfile(alpha)
   alpha = await launch('alpha')
-  assert.equal((await tool('browser_list_tabs', {})).isError, true)
+  assert.equal((await tool('browser_tabs', { action: 'list' })).isError, true)
   passed('settings controls save the opt-in preference and disabling it restores passive startup')
   await writeFile(join(directory, 'results.json'), JSON.stringify(results, null, 2))
   console.log(`Evidence: ${directory}`)
