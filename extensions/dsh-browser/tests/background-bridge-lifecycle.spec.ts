@@ -195,6 +195,34 @@ describe('background bridge lifecycle', () => {
     expect(FakeWebSocket.instances).toHaveLength(0)
   })
 
+  it('reconnects from keepalive when the connected socket is no longer open', async () => {
+    const chromeMock = mockChrome()
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      wsUrl: 'ws://127.0.0.1:3080/ext/bridge',
+    }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+
+    const panel = panelPort()
+    chromeMock.onConnect.emit(panel.port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await Promise.resolve()
+    socket.receive({
+      t: 'hello.ok',
+      caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 },
+    })
+    await Promise.resolve()
+
+    // The panel still shows the last connected state, but the socket already left OPEN
+    // and the close event has not reached the worker.
+    socket.readyState = FakeWebSocket.CLOSED
+    chromeMock.alarms.onAlarm.emit({ name: 'bridge-keepalive', scheduledTime: Date.now() })
+    await vi.waitFor(() => { expect(FakeWebSocket.instances.length).toBeGreaterThan(1) })
+  })
+
   it('does not let keepalive reclaim a bridge that replaced this client', async () => {
     const chromeMock = mockChrome()
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({

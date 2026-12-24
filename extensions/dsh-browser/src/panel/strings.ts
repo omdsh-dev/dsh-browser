@@ -67,6 +67,8 @@ export interface PanelCopy {
     back: string
     eyebrow: string
     title: string
+    connectionSection: string
+    browserSection: string
     language: string
     languageHelp: string
     languageAuto: string
@@ -390,6 +392,8 @@ const EN: PanelCopy = {
     back: 'Back to chat',
     eyebrow: 'Browser assistant',
     title: 'Settings',
+    connectionSection: 'Connection',
+    browserSection: 'Browser controls',
     language: 'Language',
     languageHelp: 'Language of the assistant panel and its notifications. Takes effect immediately.',
     languageAuto: 'Automatic (follow browser)',
@@ -715,6 +719,8 @@ const ZH: PanelCopy = {
     back: '返回对话',
     eyebrow: '浏览器助手',
     title: '设置',
+    connectionSection: '连接',
+    browserSection: '浏览器控制',
     language: '界面语言',
     languageHelp: '助手侧栏与通知所用语言，切换后立即生效。',
     languageAuto: '自动（跟随浏览器）',

@@ -2500,16 +2500,19 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== BRIDGE_KEEPALIVE_ALARM) return
   void settingsReady.then(() => {
     if (persistentConnectionActive) {
-      if (bridge?.state !== 'connected' && bridge?.state !== 'connecting') return startBridge()
-      return
+      if (bridge?.state === 'connecting') return
+      if (bridge?.state === 'connected' && bridge.connected) return
+      return startBridge()
     }
     // 按需模式只在侧栏持有连接期间恢复，主动让出后等待用户操作。
     if (discoveryLatch === 'not-found') return
     if (panelPorts.size === 0) {
-      if (bridge === null || bridge.state !== 'connected') disarmBridgeKeepalive()
+      if (bridge === null || bridge.state !== 'connected' || !bridge.connected) disarmBridgeKeepalive()
       return
     }
-    if (bridge === null || bridge.state === 'reconnecting') return startBridge()
+    if (bridge === null || bridge.state === 'reconnecting' || (bridge.state === 'connected' && !bridge.connected)) {
+      return startBridge()
+    }
   })
 })
 

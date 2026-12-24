@@ -2133,6 +2133,78 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
+.settings-group > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-group > summary::-webkit-details-marker,
+.settings-group > summary::marker {
+  display: none;
+  content: none;
+}
+
+.settings-panel.settings-group > summary {
+  padding: 14px 13px 13px;
+  border-bottom: 1px solid transparent;
+}
+
+.settings-panel.settings-group[open] > summary {
+  border-bottom-color: var(--line);
+}
+
+.settings-group-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-group-title {
+  color: var(--ink-strong);
+  font-size: calc(16px * var(--ui-scale));
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+}
+
+.settings-group-copy small {
+  color: var(--faint);
+  font-size: calc(9.5px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.settings-group-chevron {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  margin-top: -2px;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 150ms ease;
+}
+
+.settings-group[open] > summary .settings-group-chevron {
+  margin-top: 4px;
+  transform: rotate(225deg);
+}
+
+.settings-group > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-group-chevron {
+    transition: none;
+  }
+}
+
 .uninstall-card {
   background: transparent;
 }
@@ -2452,7 +2524,9 @@ textarea:focus-visible {
 .bridge-detection {
   display: grid;
   gap: 8px;
-  padding: 0 13px 13px;
+  /* The address field above draws the divider, so this block needs its own
+     top inset. Without it the detect button sits on that line. */
+  padding: 13px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -2460,6 +2534,24 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 9px;
+}
+
+.bridge-detection-actions small {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+/* Reconnect is the only action in this row, so the button fills the row. */
+.settings-reconnect {
+  display: grid;
+  gap: 8px;
+  padding: 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-reconnect button {
+  width: 100%;
 }
 
 .bridge-detection-actions button {
@@ -2744,16 +2836,12 @@ textarea:focus-visible {
   box-shadow: 0 6px 18px rgba(23, 32, 51, 0.05);
 }
 
-.trusted-origins > div:first-child {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.trusted-origins.settings-group > summary {
+  padding: 0 0 2px;
 }
 
-.trusted-origins > div:first-child > span {
-  color: var(--ink);
-  font-size: calc(12px * var(--ui-scale));
-  font-weight: 680;
+.trusted-origins.settings-group[open] > summary {
+  margin-bottom: 2px;
 }
 
 .trusted-origins small,
@@ -3251,10 +3339,14 @@ textarea:focus-visible {
   box-shadow: 0 6px 18px rgba(23, 32, 51, 0.05);
 }
 
+.relay-config.settings-group > summary {
+  padding: 0 0 2px;
+}
+
 .relay-heading {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 
@@ -3422,12 +3514,12 @@ textarea:focus-visible {
   flex: 0 0 auto;
   align-items: center;
   gap: 10px;
-  margin: 8px 12px 10px;
+  margin: 8px 0 10px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }
 
 .text-size-panel > strong {
@@ -4069,12 +4161,12 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: -2px 12px 10px;
+  margin: -2px 0 10px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }
 
 .seasonal-theme-label {

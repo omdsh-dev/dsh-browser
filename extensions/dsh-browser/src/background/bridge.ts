@@ -38,6 +38,12 @@ type BridgeProbe = (url: string, claim: BridgeClaim) => Promise<BridgeProbeResul
 const BACKOFF_BASE_MS = 500
 const BACKOFF_MAX_MS = 10_000
 const HELLO_ACK_TIMEOUT_MS = 5_000
+/**
+ * The bridge pings every 20s. A socket that stays OPEN without any server
+ * frame for this long is half-open: the host has already dropped it, but the
+ * close never reached this client, so the panel still looks connected.
+ */
+export const BRIDGE_LIVENESS_TIMEOUT_MS = 60_000
 
 /**
  * Owns one WebSocket connection generation and the reconnect loop.
@@ -53,6 +59,8 @@ export class BridgeClient {
   private claim: BridgeClaim = 'replace'
   private reconnectClaim: BridgeClaim = 'replace'
   private ackTimer: ReturnType<typeof setTimeout> | undefined
+  private livenessTimer: ReturnType<typeof setTimeout> | undefined
+  private wakeConnected: (() => void) | undefined
 
   constructor(
     readonly sinks: BridgeSinks,
@@ -101,6 +109,9 @@ export class BridgeClient {
   stop(): void {
     this.running = false
     this.clearAckTimer()
+    this.clearLivenessTimer()
+    this.wakeConnected?.()
+    this.wakeConnected = undefined
     this.ws?.close()
     this.ws = null
     this.emitState('stopped')
@@ -226,6 +237,7 @@ export class BridgeClient {
             }
             return
           }
+          this.touchLiveness(socket)
           if (frame.t === 'ping') {
             socket.send(JSON.stringify({ t: 'pong' } satisfies ClientFrame))
             return
@@ -250,11 +262,18 @@ export class BridgeClient {
 
       this.attempt = 0
       this.emitState('connected')
+      this.touchLiveness(socket)
 
       await new Promise<void>((resolve) => {
-        socket.addEventListener('close', () => resolve(), { once: true })
-        socket.addEventListener('error', () => resolve(), { once: true })
+        const done = (): void => {
+          this.wakeConnected = undefined
+          resolve()
+        }
+        this.wakeConnected = done
+        socket.addEventListener('close', done, { once: true })
+        socket.addEventListener('error', done, { once: true })
       })
+      this.clearLivenessTimer()
       if (!this.running || generation !== this.generation) {
         socket.close()
         return
@@ -292,6 +311,27 @@ export class BridgeClient {
     if (this.ackTimer !== undefined) {
       clearTimeout(this.ackTimer)
       this.ackTimer = undefined
+    }
+  }
+
+  /** Restart the half-open watchdog for the authenticated socket. */
+  private touchLiveness(socket: WebSocket): void {
+    if (this.ws !== socket || !this.running) return
+    this.clearLivenessTimer()
+    this.livenessTimer = setTimeout(() => {
+      this.livenessTimer = undefined
+      if (this.ws !== socket || !this.running) return
+      // Closing starts teardown, and waking the wait ensures reconnect does not
+      // stall if a half-open socket never emits a close event.
+      socket.close()
+      this.wakeConnected?.()
+    }, BRIDGE_LIVENESS_TIMEOUT_MS)
+  }
+
+  private clearLivenessTimer(): void {
+    if (this.livenessTimer !== undefined) {
+      clearTimeout(this.livenessTimer)
+      this.livenessTimer = undefined
     }
   }
 
