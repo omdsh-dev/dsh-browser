@@ -36,6 +36,8 @@ import { registerScreenshotTool } from './screenshot-tools.ts'
 import { registerBrowserDevTools } from './devtools-tools.ts'
 import {
   BEACON_PORTS,
+  BRIDGE_BROWSER_PAGES_PATH,
+  BRIDGE_BROWSER_READ_PATH,
   BRIDGE_CONFIG_PATH,
   BRIDGE_IDLE_PATH,
   BRIDGE_PATH,
@@ -45,6 +47,7 @@ import {
   MIN_SNAPSHOT_MAX_CHARS,
 } from './protocol.ts'
 import { isLoopbackBindAddress, startDiscoveryBeacon, type DiscoveryBeacon } from './discovery-beacon.ts'
+import { isLoopbackAddress } from './server.ts'
 import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace } from './session-workspace.ts'
 import { purgeSessionFiles, type SessionPurgeDeps } from './session-purge.ts'
@@ -254,8 +257,8 @@ async function mountBridge(
       maxInteractiveItems: resolved.maxInteractiveItems,
       devTools: { version: DEVTOOLS_CAPS_VERSION },
     },
-    injectBrowserSnapshot: (sessionId, snapshot) => {
-      if (pageContent) browserContext.inject(sessionId, snapshot)
+    injectBrowserSnapshot: (sessionId, snapshot, context) => {
+      if (pageContent) browserContext.inject(sessionId, snapshot, context)
     },
     purgeSession,
     onCapsChange: caps => {
@@ -337,6 +340,89 @@ async function mountBridge(
     },
   }
   ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: BRIDGE_BROWSER_PAGES_PATH,
+    auth: 'anonymous',
+    handler: (req, res) => {
+      if (!isSameOriginLoopbackRequest(req)) {
+        res.writeHead(403)
+        res.end()
+        return
+      }
+      if (!server.hasConnection()) {
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ connected: false, tabs: [] }))
+        return
+      }
+      const abort = new AbortController()
+      req.on('close', () => { abort.abort() })
+      void server.requestBrowserPages(abort.signal).then(
+        (tabs) => {
+          if (res.writableEnded) return
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify({ connected: true, tabs: Array.isArray(tabs) ? tabs : [] }))
+        },
+        () => {
+          if (res.writableEnded) return
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify({ connected: server.hasConnection(), tabs: [] }))
+        },
+      )
+    },
+  }), 'bridge-browser: /ext/browser-pages route')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: BRIDGE_BROWSER_READ_PATH,
+    auth: 'anonymous',
+    handler: (req, res) => {
+      if (req.method !== 'POST') {
+        res.writeHead(405)
+        res.end()
+        return
+      }
+      if (!isSameOriginLoopbackRequest(req)) {
+        res.writeHead(403)
+        res.end()
+        return
+      }
+      const contentType = String(req.headers['content-type'] ?? '').toLowerCase()
+      if (!contentType.startsWith('application/json')) {
+        res.writeHead(415, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: 'application/json is required' }))
+        return
+      }
+      const abort = new AbortController()
+      req.on('close', () => { abort.abort() })
+      void readJsonBody(req).then(async (body) => {
+        if (res.writableEnded) return
+        const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+        const tabId = typeof body?.tabId === 'number' ? body.tabId : Number.NaN
+        if (sessionId === '' || !Number.isSafeInteger(tabId) || tabId < 0) {
+          res.writeHead(400, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: 'sessionId and tabId are required' }))
+          return
+        }
+        try {
+          await server.requestBrowserRead(sessionId, tabId, abort.signal)
+          if (res.writableEnded) return
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify({ ok: true }))
+        } catch (error: unknown) {
+          if (res.writableEnded) return
+          res.writeHead(409, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }))
+        }
+      }, () => {
+        if (res.writableEnded) return
+        res.writeHead(400)
+        res.end()
+      })
+    },
+  }), 'bridge-browser: /ext/browser-read route')
 
   ctx.logger.info(
     tokenRes.generated
@@ -380,6 +466,73 @@ async function mountDiscoveryBeacon(
     return () => bound.close()
   }, 'bridge-browser: discovery beacon')
   return beacon
+}
+
+/** Reject non-loopback or cross-origin browser requests to local composer routes. */
+function isSameOriginLoopbackRequest(req: {
+  socket: { remoteAddress?: string | undefined }
+  headers: Record<string, string | string[] | undefined>
+}): boolean {
+  if (!isLoopbackAddress(req.socket.remoteAddress)) return false
+  const fetchSite = req.headers['sec-fetch-site']
+  if (typeof fetchSite === 'string' && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    return false
+  }
+  const origin = req.headers.origin
+  if (typeof origin === 'string' && origin !== '') {
+    const host = req.headers.host
+    if (typeof host !== 'string' || host === '') return false
+    try {
+      const parsed = new URL(origin)
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.host !== host) {
+        return false
+      }
+    } catch {
+      return false
+    }
+  }
+  return true
+}
+
+/** Read a small JSON object from a composer request. */
+function readJsonBody(req: {
+  on: (event: 'data' | 'end' | 'error', listener: (chunk?: unknown) => void) => void
+  destroy?: () => void
+}): Promise<Record<string, unknown> | undefined> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    let done = false
+    req.on('data', (chunk) => {
+      if (done) return
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk ?? ''))
+      size += buffer.length
+      if (size > 4096) {
+        done = true
+        req.destroy?.()
+        reject(new Error('request body too large'))
+        return
+      }
+      chunks.push(buffer)
+    })
+    req.on('end', () => {
+      if (done) return
+      done = true
+      try {
+        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        resolve(typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+          ? parsed as Record<string, unknown>
+          : undefined)
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
+    })
+    req.on('error', () => {
+      if (done) return
+      done = true
+      reject(new Error('request body failed'))
+    })
+  })
 }
 
 type GatewayCandidate = Pick<TypertGatewayLike, 'invoke'> & {
