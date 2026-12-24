@@ -17,15 +17,13 @@ Browser pages are rendered as structured text with a numbered interactive-elemen
 | Keys | `browser_press` | Keys and chords, including held modifiers across calls |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard / files | `browser_clipboard` / `browser_upload` | Write or paste text and rich HTML; attach local files to a file input |
-| Navigate | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | Navigation inside the controlled tab, or open a URL in a new tab and follow it |
-| List tabs | `browser_list_tabs` | List accessible tabs with stable IDs, titles, URLs, and active/controlled state |
-| Follow tab | `browser_follow_tab` | Bind later browser tools to a listed tab; stays in the background unless `activate: true` |
-| Close tab | `browser_close_tab` | Close a listed tab |
+| Navigate | `browser_navigate` | Use `action` to choose `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload`. |
+| Tabs | `browser_tabs` | Use `action=list` for tab IDs, `open` with a `url` to open and control a tab, or `follow` / `close` with a listed `tabId`. Focus via `activate` defaults to true for open, false for follow. |
 | Read region | `browser_get_text` | Lazy-loaded content / partial text |
 | Wait | `browser_wait` | Page load and render-settle detection |
 | Inspect elements / CSS | `browser_devtools_elements` / `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | High privilege: computed styles, box model, matched rules, live CSS and attribute edits for debugging |
 | Run page JavaScript | `browser_console_eval` / `browser_console_logs` | High privilege: evaluate in the page's own context and read recorded console output |
-| Capture network | `browser_devtools_network` / `browser_devtools_list_requests` / `browser_devtools_get_request` / `browser_devtools_request_body` | High privilege: captured request list, per-request detail, and bodies (credential headers redacted by default) |
+| Capture network | `browser_devtools_network` | Requires DevTools consent. Use `action` to `start`, `stop`, check `status`, or `list` requests. Use a listed `index` for `get` or `body`. Credential headers and likely authentication bodies are redacted by default. |
 | Chat with images | `session.prompt` / `session.attachment` | Host-gated image selection, image-only sends, and durable history previews |
 | Quote what you highlight | side panel composer | The text you select in the page becomes a quote in the composer and rides along with your next message |
 
@@ -113,20 +111,20 @@ methods the bridge owns:
 
 The developer-tools group drives the controlled tab through the Chrome debugger protocol (`chrome.debugger`), so it can inspect and edit page elements and CSS, run JavaScript in the page's own context, and capture network traffic — including response bodies, which page-level interception cannot read reliably.
 
-- **Off by default**: while **Allow developer tools** is off, the extension does not advertise the group and the model is not offered these tools. A leftover call is refused instead of prompting.
-- **Persistent consent**: **Allow developer tools** in Settings authorizes the group across panel sessions and offers the tools to the model. Turning it on does not attach the debugger. A call attaches only the domains that call needs and detaches afterward, unless network capture is running. Turning the switch off withdraws the tools, detaches the debugger, and cancels in-flight devtools calls, including calls allowed by session trust. Navigation cancels pending approvals for the replaced document.
+- **Off by default**. Enable **Allow developer tools** in Settings on Chrome or Edge to expose this group, native input, system paste and file uploads. Unrestricted browser control and origin trust cannot enable them.
+- Saving changes updates the current connection without attaching the debugger; each call attaches only the domains it needs and detaches afterward, unless network capture is running. Turning the setting off cancels developer-tool calls and detaches the debugger. The model can still analyze prior text results while page sharing remains enabled. It no longer sees the disabled tools or their call arguments. Turning off both permissions also hides those results from the model. Your saved transcript stays intact.
 - **One debugger per tab**: Chrome and Edge refuse a second debugger, so the browser's own DevTools cannot stay open on the same tab while capture is attached. The tool result explains this and tells you to close DevTools on that tab.
 - **Data handling**: capture is in memory only, bounded to 200 requests and 500 console entries, and resets on attach and on every top-level navigation. `Authorization`, `Cookie`, `Set-Cookie`, and similar header values are shown as `[redacted]` unless a call explicitly opts in, and bodies of authentication-shaped URLs are redacted by default.
 - **Platform**: Chrome and Edge. The Firefox build does not request the `debugger` permission, so the host never registers the group there.
 
 ## Permissions
 
-Chrome and Edge use `sidePanel`; Firefox uses `sidebar_action`. All builds request `storage` (settings and recent sessions), `notifications` (optional approval reminders), `tabs` + `activeTab` + `scripting` (observe tab changes and instrument the controlled tab), `webNavigation` (bind operations to frame documents), `alarms` (background keepalive), and `<all_urls>` host access. Content scripts run on HTTP(S) pages. The Chrome/Edge build additionally requests `debugger` for trusted input and developer tools, plus `clipboardWrite` and `offscreen` for clipboard operations. Firefox's AMO manifest declares the browsing activity, website content/activity, and personal communications sent to the configured dsh/model service. The extension can activate a tab through an explicit return-to-page action or `browser_follow_tab { activate: true }`; manual tab switches require a control-handoff decision.
+Chrome and Edge use `sidePanel`; Firefox uses `sidebar_action`. All builds request `storage` (settings and recent sessions), `notifications` (optional approval reminders), `tabs` + `activeTab` + `scripting` (observe tab changes and instrument the controlled tab), `webNavigation` (bind operations to frame documents), `alarms` (background keepalive), and `<all_urls>` host access. Content scripts run on HTTP(S) pages. The Chrome/Edge build additionally requests `debugger` for trusted input and developer tools, plus `clipboardWrite` and `offscreen` for clipboard operations. Firefox's AMO manifest declares the browsing activity, website content/activity, and personal communications sent to the configured dsh/model service. The extension can activate a tab through an explicit return-to-page action or `browser_tabs { action: "follow", tabId, activate: true }`; manual tab switches require a control-handoff decision.
 
 ## Known limitations
 
 - Only one extension connection at a time. Background connection is opt-in and only claims an idle bridge. An explicit reconnect can take over; the replaced profile persists its yielded state across restarts.
-- Developer tools require Chrome/Edge 125+, a setting/session grant or per-call approval, and an available debugger connection. The browser shows its debugging banner while the connection remains attached, including during network capture.
+- Developer tools require Chrome/Edge 125+, the enabled developer tools setting, and an available debugger connection. The browser shows its debugging banner while the connection remains attached, including during network capture.
 - Tab affinity is global to that extension connection rather than per chat session.
 - Accessible cross-origin iframes are snapshotted and operated with stable `(frame, index)` addresses. Restricted or short-lived frames are reported as unavailable without failing the whole page snapshot.
 - No automatic token rotation.

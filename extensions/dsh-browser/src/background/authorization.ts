@@ -45,8 +45,7 @@ export function isDevToolsTool(name: string): boolean {
 /**
  * The approval prompt for one developer-tools call.
  *
- * Every devtools call requires its own consent or an explicit developer-tools
- * setting/session grant. Origin trust and unrestricted access never cover it. Only the
+ * Every devtools call requires the developer-tools setting. Origin trust and unrestricted access never cover it. Only the
  * model-facing presentation differs between read-shaped and action-shaped calls.
  * @param call - the tool call awaiting a decision.
  * @param frames - the controlled tab's frames, for the origin list.
@@ -66,8 +65,6 @@ export function devToolsApprovalForCall(
     action: call.name,
     summary: summarizeDevToolsAction(call, locale),
     origins: uniqueOrigins(frames.filter((frame) => frame.frameId === 0), frames),
-    // Session trust for devtools is granted through the dedicated prompt path,
-    // never as a blanket "trust this origin for every browser action".
     canTrust: false,
     devTools: true,
   }
@@ -310,8 +307,6 @@ export interface ApprovalGateInput {
   prompt: ApprovalPrompt
   /** Persisted "allow developer tools" setting. */
   devToolsAllowed: boolean
-  /** Ephemeral devtools grant the user made in this side-panel session. */
-  devToolsSessionGrant: boolean
   /** The user's blanket browser-control switch. */
   unrestrictedAccess: boolean
   /** Result of the persistent + session origin allowlist for ordinary actions. */
@@ -331,8 +326,7 @@ export interface ApprovalGateInput {
  */
 export function resolveApprovalGate(input: ApprovalGateInput): ApprovalAuthorization | 'prompt' {
   if (input.prompt.devTools === true) {
-    if (input.devToolsSessionGrant || input.devToolsAllowed) return 'approved'
-    return 'prompt'
+    return input.devToolsAllowed ? 'approved' : 'denied'
   }
   if (input.unrestrictedAccess || input.coveredByTrustedOrigins) return 'approved'
   return 'prompt'

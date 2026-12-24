@@ -309,7 +309,7 @@ export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf:
       ? `text "${query.text}"`
       : `role "${query.role ?? ''}"`
   if (found.length === 0) {
-    return `No elements matched ${description}. Call browser_snapshot without query for the page inventory, or loosen includeHidden.`
+    return `No elements matched ${description}. Try includeHidden=true or browser_snapshot without query.`
   }
   const lines = [`Found ${found.length} element(s) matching ${description}:`]
   for (const item of found) {
@@ -323,6 +323,6 @@ export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf:
     const label = item.label.length > LABEL_MAX_CHARS ? `${item.label.slice(0, LABEL_MAX_CHARS - 1)}…` : item.label
     lines.push(`  ${identity} ${item.role} "${label}" · selector=${item.selector}${state === '' ? '' : ` · ${state}`}`)
   }
-  lines.push('Click by index when one is present, otherwise by selector.')
+  lines.push('Click by index, else selector.')
   return lines.join('\n')
 }

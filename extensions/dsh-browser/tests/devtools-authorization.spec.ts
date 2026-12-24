@@ -97,22 +97,20 @@ describe('approval gate policy', () => {
     expect(resolveApprovalGate({
       prompt: devToolsApprovalForCall(call('browser_console_eval', { expression: '1' }), FRAMES, 'en'),
       devToolsAllowed: false,
-      devToolsSessionGrant: false,
       unrestrictedAccess: true,
       coveredByTrustedOrigins: true,
-    })).toBe('prompt')
+    })).toBe('denied')
   })
 
-  it('approves devtools without a prompt only for the setting or a session grant', () => {
+  it('approves devtools without a prompt only when enabled', () => {
     const prompt = devToolsApprovalForCall(call('browser_devtools_elements', { selector: 'body' }), FRAMES, 'en')
-    const base = { prompt, unrestrictedAccess: false, coveredByTrustedOrigins: false, devToolsSessionGrant: false }
+    const base = { prompt, unrestrictedAccess: false, coveredByTrustedOrigins: false }
     expect(resolveApprovalGate({ ...base, devToolsAllowed: true })).toBe('approved')
-    expect(resolveApprovalGate({ ...base, devToolsAllowed: false, devToolsSessionGrant: true })).toBe('approved')
-    expect(resolveApprovalGate({ ...base, devToolsAllowed: false })).toBe('prompt')
+    expect(resolveApprovalGate({ ...base, devToolsAllowed: false })).toBe('denied')
   })
 
   it('keeps the existing shortcuts for ordinary actions', () => {
-    const base = { prompt: ordinary(), devToolsAllowed: false, devToolsSessionGrant: false }
+    const base = { prompt: ordinary(), devToolsAllowed: false }
     expect(resolveApprovalGate({ ...base, unrestrictedAccess: true, coveredByTrustedOrigins: false })).toBe('approved')
     expect(resolveApprovalGate({ ...base, unrestrictedAccess: false, coveredByTrustedOrigins: true })).toBe('approved')
     expect(resolveApprovalGate({ ...base, unrestrictedAccess: false, coveredByTrustedOrigins: false })).toBe('prompt')

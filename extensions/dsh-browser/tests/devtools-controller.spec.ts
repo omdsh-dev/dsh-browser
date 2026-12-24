@@ -260,6 +260,7 @@ describe('developer-tools controller', () => {
 
     const started = await h.controller.handle('browser_devtools_network', { action: 'start' })
     expect(started.text).toContain('Network capture active')
+    expect(started.text).toContain('action=list')
 
     h.emit('Network.requestWillBeSent', {
       requestId: 'r1',
@@ -276,6 +277,7 @@ describe('developer-tools controller', () => {
 
     const listed = await h.controller.handle('browser_devtools_list_requests', {})
     expect(listed.text).toContain('[1] POST https://example.com/api/login')
+    expect(listed.text).toContain('action=get')
     expect(listed.text).toContain('200')
 
     const filteredOut = await h.controller.handle('browser_devtools_list_requests', { urlPattern: '/nomatch/' })

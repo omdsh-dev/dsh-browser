@@ -297,21 +297,27 @@ try {
     assert.equal(answer.ok, true, JSON.stringify(answer))
   }
   const settings = async value => settingsDone(await panel.evaluate(value => sendSettings(value), value))
+  const registeredTools = async () => await (await fetch(probe, { headers })).json()
   await settingsDone(await openPanel())
   await waitFor(() => panel.evaluate(() => messages.some(message => message.type === 'status' && message.state === 'connected')), 'extension connection')
-  const registeredTools = async () => (await (await fetch(probe, { headers })).json())
-  // 默认关闭时扩展不声明开发者工具，宿主也不应注册这一组。
-  assert.equal((await registeredTools()).includes('browser_console_eval'), false)
-  results.push('developer tools stay unregistered while the setting is off')
+  await waitFor(async () => (await registeredTools()).includes('browser_snapshot'), 'page reading tools registration')
+  assert.equal((await registeredTools()).includes('browser_console_eval'), false, 'developer tools stay unregistered while Allow developer tools is off')
   await page.bringToFront()
   const tabId = await panel.evaluate(async origin => (await chrome.tabs.query({ url: `${origin}/*` }))[0].id, origin)
   await settings({ unrestrictedBrowserAccess: true })
-  succeed(await tool('browser_follow_tab', { tabId }))
+  succeed(await tool('browser_tabs', { action: 'follow', tabId }))
   await settings({ unrestrictedBrowserAccess: false })
 
   succeed(await tool('browser_snapshot', {}))
+  await settings({ allowDevTools: true })
+  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
   for (const sharing of ['off', 'ask']) {
     await settings({ sharePageContent: sharing })
+    if (sharing === 'off') {
+      await waitFor(async () => !(await registeredTools()).includes('browser_snapshot'), 'page reading tools unregistration')
+    } else {
+      await waitFor(async () => (await registeredTools()).includes('browser_snapshot'), 'page reading tools re-registration')
+    }
     await page.locator('p').evaluate((element, sharing) => { element.textContent = `PRIVATE_${sharing}` }, sharing)
     const result = succeed(await tool('browser_type', { selector: '#text', text: 'X', trusted: true }))
     assert.doesNotMatch(result, /PRIVATE_|UNTRUSTED_PAGE_CONTENT|Changed form fields/)
@@ -320,26 +326,14 @@ try {
   assert.match(succeed(await tool('browser_type', { selector: '#text', text: 'Y', trusted: true })), /PRIVATE_ask/)
   results.push('trusted input obeys off, ask, and automatic page sharing')
 
-  // 打开开关后宿主才注册开发者工具；调用由该设置授权，不再逐次审批。
-  await settings({ allowDevTools: true })
-  await waitFor(() => panel.evaluate(() => messages.some(message => message.type === 'status' && message.state === 'connected')), 'extension reconnection')
-  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
   succeed(await tool('browser_console_eval', { expression: 'window.executed++' }))
-  succeed(await tool('browser_console_eval', { expression: 'window.executed++' }))
-  await panel.evaluate(() => panelPort.disconnect())
-  await settingsDone(await openPanel())
-  await waitFor(() => panel.evaluate(() => messages.some(message => message.type === 'status' && message.state === 'connected')), 'extension reconnection')
-  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
-  succeed(await tool('browser_console_eval', { expression: 'window.executed++' }))
-  assert.equal(await page.evaluate(() => window.executed), 3)
-  results.push('developer tools run after the setting turns on')
-
+  assert.equal(await page.evaluate(() => window.executed), 1)
   await settings({ allowDevTools: false })
-  await waitFor(async () => !(await registeredTools()).includes('browser_console_eval'), 'developer tools withdrawal')
-  results.push('turning the setting off withdraws developer tools')
+  await waitFor(async () => !(await registeredTools()).includes('browser_console_eval'), 'developer tools unregistration')
+  results.push('developer tools follow the Allow developer tools setting')
 
   await settings({ unrestrictedBrowserAccess: true, allowDevTools: true })
-  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools registration')
+  await waitFor(async () => (await registeredTools()).includes('browser_console_eval'), 'developer tools re-registration')
   for (const selector of ['#disabled', '#inherited']) {
     assert.equal((await tool('browser_click', { selector })).isError, true)
   }

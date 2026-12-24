@@ -85,6 +85,15 @@ describe('rowFromEvent', () => {
 })
 
 describe('toolSummary', () => {
+  it('shows the operation for grouped tools in live and stored messages', () => {
+    expect(toolSummary('browser_tabs', '{"action":"close","tabId":18}', 'zh')).toBe('关闭标签页')
+    expect(toolSummary('browser_tabs', { action: 'follow' }, 'en')).toBe('Follow tab')
+    expect(toolSummary('browser_navigate', { action: 'back' }, 'zh')).toBe('返回上一页')
+    expect(toolSummary('browser_devtools_network', '{"action":"get","index":2}', 'zh')).toBe('查看请求详情 #2')
+    expect(toolSummary('browser_tabs', '{"action":"constructor"}', 'en')).toBe('Manage tabs')
+  })
+
+
   it('appends the inventory index when present', () => {
     expect(toolSummary('browser_click', '{"index":7}', 'zh')).toBe('点击元素 #7')
     expect(toolSummary('browser_snapshot', '{"delta":true}', 'zh')).toBe('读取页面')

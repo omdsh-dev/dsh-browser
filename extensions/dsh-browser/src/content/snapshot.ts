@@ -357,7 +357,7 @@ function appendTruncationNotes(lines: string[], view: SnapshotView): void {
   if (view.truncated.mainChars > 0) notes.push(`Main content truncated by ${view.truncated.mainChars} characters`)
   if (view.truncated.itemsDropped > 0) notes.push(`${view.truncated.itemsDropped} additional elements omitted`)
   if (view.truncated.formsDropped > 0) notes.push(`${view.truncated.formsDropped} additional form fields omitted`)
-  if (notes.length > 0) lines.push(`\n(${notes.join('; ')}. Use browser_get_text or specify region for more content.)`)
+  if (notes.length > 0) lines.push(`\n(${notes.join('; ')}. Use browser_get_text or region.)`)
 }
 
 export function renderSnapshot(view: SnapshotView, delta: boolean, maxChars: number = view.budgetChars): string {
@@ -369,7 +369,7 @@ export function renderSnapshot(view: SnapshotView, delta: boolean, maxChars: num
     const changedItems = view.items.filter((item) => changedIds.has(item.index))
     const changedForms = view.forms.filter((form) => changedIds.has(form.index))
 
-    lines.push(`Status: ${view.ready}${view.reindexed ? ' (element indices were reassigned; use the indices in this snapshot)' : ''}`)
+    lines.push(`Status: ${view.ready}${view.reindexed ? ' (indices reset; use these indices)' : ''}`)
     if (view.changed.includes(-1)) {
       lines.push(`Title: ${view.title || '(untitled)'}`)
       if (view.main.length > 0) {
@@ -396,7 +396,7 @@ export function renderSnapshot(view: SnapshotView, delta: boolean, maxChars: num
   }
   lines.push(`Title: ${view.title || '(untitled)'}`)
   lines.push(`URL: ${view.url}`)
-  lines.push(`Status: ${view.ready}${view.reindexed ? ' (element indices were reassigned; use the indices in this snapshot)' : ''}`)
+  lines.push(`Status: ${view.ready}${view.reindexed ? ' (indices reset; use these indices)' : ''}`)
   if (view.main.length > 0) {
     lines.push('')
     lines.push('Main content:')

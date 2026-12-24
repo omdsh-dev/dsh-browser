@@ -99,13 +99,15 @@ export interface BridgeCaps {
   maxInteractiveItems: number
   /** Present only when the connected extension supports the developer-tools group. */
   devTools?: DevToolsCaps
+  /** Effective page sharing. Older clients omit this field. */
+  pageContent?: boolean
 }
 
 /** Version of the developer-tools tool group this plugin speaks. */
 export const DEVTOOLS_CAPS_VERSION = 1
 
 /**
- * The developer-tools group's wire action names (tool name == action name).
+ * Developer-tools wire operations. The model uses one tool for all network actions.
  * Registered only while the connected extension advertises `caps.devTools`.
  */
 export const DEVTOOLS_TOOL_NAMES = [
@@ -124,6 +126,7 @@ export const DEVTOOLS_TOOL_NAMES = [
 export type ClientFrame =
   /** First frame, within HELLO_TIMEOUT_MS of socket open. */
   | { t: 'hello'; token: string; caps: BridgeCaps }
+  | { t: 'caps.update'; caps: BridgeCaps }
   /** Unary call projected by the active dsh Host adapter. */
   | { t: 'rpc'; id: string; method: string; payload: unknown }
   /** Answer or cancel a pending Host interaction waterfall. */
@@ -192,6 +195,8 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
   const frame = value as Record<string, unknown>
   if (typeof frame.t !== 'string') return undefined
   switch (frame.t) {
+    case 'caps.update':
+      return isCaps(frame.caps) ? { t: 'caps.update', caps: frame.caps } : undefined
     case 'hello':
       return typeof frame.token === 'string'
         && isCaps(frame.caps)
@@ -276,6 +281,7 @@ function isCaps(value: unknown): value is BridgeCaps {
     && caps.snapshotMaxChars >= MIN_SNAPSHOT_MAX_CHARS
     && typeof caps.maxInteractiveItems === 'number' && caps.maxInteractiveItems > 0
     // Optional: an older extension omits it and simply gets no devtools tools.
+    && (caps.pageContent === undefined || typeof caps.pageContent === 'boolean')
     && (caps.devTools === undefined || isDevToolsCaps(caps.devTools))
 }
 

@@ -722,7 +722,7 @@ export function createDevToolsController(options: DevToolsControllerOptions): De
       const state = context.capture.state()
       throw new Error(
         `No captured request has index ${index} in capture generation ${state.generation} (${state.entries} entries). `
-        + 'Call browser_devtools_list_requests again for current indices.',
+        + 'Use action=list for current indices.',
       )
     }
     return entry
