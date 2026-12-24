@@ -12,6 +12,7 @@ import { parseElementRef } from '../shared/element-ref.ts'
 import type { ToolAnswer, ToolCall } from './tools.ts'
 
 const NAME_ALIASES: Record<string, string> = {
+  browser_fill: 'browser_type',
   browser_press_key: 'browser_press',
   browser_navigate_back: 'browser_back',
   browser_take_screenshot: 'browser_screenshot',
@@ -48,6 +49,10 @@ export function normalizeBrowserCall(call: ToolCall): ToolCall | ToolAnswer {
     }
   }
   if (name === 'browser_click' && nextArgs.doubleClick === true) nextArgs.action = 'dblclick'
+  if (call.name === 'browser_fill') {
+    nextArgs.clear = true
+    nextArgs.replace = true
+  }
   if (name === 'browser_type') {
     if (nextArgs.clear === true) nextArgs.replace = true
     if (nextArgs.slowly === true) nextArgs.mode = 'keystrokes'
@@ -71,7 +76,7 @@ function expandTabs(
   if (name !== 'browser_tabs') return undefined
   const action = args.action
   if (action === 'list') return { name: 'browser_list_tabs', args: {} }
-  if (action === 'new') {
+  if (action === 'new' || action === 'open') {
     return {
       name: 'browser_open_tab',
       args: {
@@ -80,18 +85,18 @@ function expandTabs(
       },
     }
   }
-  if (action === 'close' || action === 'select') {
+  if (action === 'close' || action === 'select' || action === 'follow') {
     const tabId = args.tabId
-    if (typeof tabId !== 'number') return bad('browser_tabs close/select requires tabId from a previous list.')
+    if (typeof tabId !== 'number') return bad('browser_tabs close/select/follow requires tabId from a previous list.')
     return {
       name: action === 'close' ? 'browser_close_tab' : 'browser_follow_tab',
       args: {
         tabId,
-        ...(action === 'select' && args.activate !== undefined ? { activate: args.activate } : {}),
+        ...((action === 'select' || action === 'follow') && args.activate !== undefined ? { activate: args.activate } : {}),
       },
     }
   }
-  return bad('browser_tabs action must be list, new, close, or select.')
+  return bad('browser_tabs action must be list, open, new, close, follow, or select.')
 }
 
 function bad(message: string): ToolAnswer {

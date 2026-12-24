@@ -112,4 +112,23 @@ describe('BrowserUse loop', () => {
     })).toMatchObject({ token: 'abc123', keyCode: 13 })
     expect(parsePageKeyRequest({ type: 'DSH_PAGE_KEY', token: '', key: 'Enter', code: 'Enter', keyCode: 13 })).toBeUndefined()
   })
+
+  it('normalizes browser_fill onto browser_type with clear/replace so approval and validation apply', () => {
+    const normalized = normalizeBrowserCall({ id: 'fill-1', name: 'browser_fill', args: { ref: 'f2e5', text: 'hello' } })
+    expect(normalized).toEqual({
+      id: 'fill-1',
+      name: 'browser_type',
+      args: { ref: 'f2e5', frame: 2, index: 5, text: 'hello', clear: true, replace: true },
+    })
+  })
+
+  it('preserves iframe frameId in refs returned by browser_snapshot query', async () => {
+    document.body.innerHTML = '<button id="save">Save changes</button>'
+    layout(document.getElementById('save')!)
+    const ids = new ElementIds()
+    const snap = await runAction('browser_snapshot', {}, { ids, budget: BUDGET, frameId: 3 })
+    expect(snap.text).toContain('f3e')
+    const queried = await runAction('browser_snapshot', { query: { text: 'Save changes' } }, { ids, budget: BUDGET, frameId: 3 })
+    expect(queried.text).toMatch(/\bf3e\d+\b/)
+  })
 })

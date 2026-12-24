@@ -249,7 +249,7 @@ function snapshotAction(args: Record<string, unknown>, ctx: ActionContext): Acti
     try {
       const query = parseLocatorQuery(args.query)
       const found = findElements(query)
-      return { text: renderFound(found, query, (el) => ctx.ids.indexOf(el)) }
+      return { text: renderFound(found, query, (el) => ctx.ids.indexOf(el), ctx.frameId) }
     } catch (error: unknown) {
       if (error instanceof LocatorError) throw new ActionError('bad-args', error.message)
       throw error instanceof Error ? error : new ActionError('action-failed', String(error))

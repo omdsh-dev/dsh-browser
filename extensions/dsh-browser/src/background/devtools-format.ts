@@ -90,7 +90,7 @@ export function renderAttributeResult(
 export function renderConsoleLogs(entries: readonly ConsoleEntry[], sinceIndex: number): string {
   if (entries.length === 0) {
     return `No console entries recorded${sinceIndex > 0 ? ` after index ${sinceIndex}` : ''}. `
-      + 'The extension records output from the moment the developer-tools session attached; reload the page to capture startup logs.'
+      + 'Logs start on attach. Reload for startup logs.'
   }
   const lines = [`Console entries (${entries.length}):`]
   for (const entry of entries) {
@@ -104,12 +104,12 @@ export function renderCaptureState(state: { attached: boolean; tabId?: number; e
   const lines = [`Network capture ${state.attached ? 'active' : 'inactive'}.`]
   if (state.tabId !== undefined) lines.push(`Tab: ${state.tabId}`)
   lines.push(`Captured requests: ${state.entries}`)
-  lines.push(`Capture generation: ${state.generation} (increments whenever the log resets, for example after a navigation)`)
+  lines.push(`Capture generation: ${state.generation} (increments on reset)`)
   if (action === 'start') {
-    lines.push('', 'Trigger the requests you want to inspect, then call browser_devtools_list_requests.')
+    lines.push('', 'Trigger traffic, then use action=list.')
   }
   if (action === 'stop') {
-    lines.push('', 'The debugger detached; captured entries remain listed until the next capture or navigation.')
+    lines.push('', 'Detached. Entries persist until next capture or navigation.')
   }
   return lines.join('\n')
 }
@@ -117,7 +117,7 @@ export function renderCaptureState(state: { attached: boolean; tabId?: number; e
 /** One line per captured request, without bodies. */
 export function renderRequestList(entries: readonly NetworkEntry[], generation: number, limit: number): string {
   if (entries.length === 0) {
-    return 'No captured requests matched. Start capture with browser_devtools_network action=start, then trigger the page traffic again.'
+    return 'No captured requests matched. Check filters and capture status.'
   }
   const shown = entries.slice(-limit)
   const lines = [`Captured requests (${shown.length} of ${entries.length}, generation ${generation}):`]
@@ -133,7 +133,7 @@ export function renderRequestList(entries: readonly NetworkEntry[], generation: 
       lines.push('    (Chrome withheld the main event for this request; method and request headers may be incomplete)')
     }
   }
-  lines.push('', 'Use browser_devtools_get_request with an index for headers, timing, and (optionally) the response body.')
+  lines.push('', 'Use action=get with index for details.')
   return lines.join('\n')
 }
 
@@ -169,7 +169,7 @@ export function renderRequestDetail(
     const sensitive = !options.includeSensitiveBody && isSensitiveBodyUrl(entry.url)
     lines.push(sensitive ? REDACTED : truncateText(entry.postData, 4_000))
   } else if (entry.hasPostData) {
-    lines.push('', 'This request carries a payload; read it with browser_devtools_request_body kind=request.')
+    lines.push('', 'Payload available via action=body, index and kind=request.')
   }
   lines.push('', 'Response headers:')
   lines.push(...formatHeaders(entry.responseHeaders, options.includeSensitiveHeaders))

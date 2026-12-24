@@ -38,6 +38,12 @@ type BridgeProbe = (url: string, claim: BridgeClaim) => Promise<BridgeProbeResul
 const BACKOFF_BASE_MS = 500
 const BACKOFF_MAX_MS = 10_000
 const HELLO_ACK_TIMEOUT_MS = 5_000
+/**
+ * The bridge pings every 20s. A socket that stays OPEN without any server
+ * frame for this long is half-open: the host has already dropped it, but the
+ * close never reached this client, so the panel still looks connected.
+ */
+export const BRIDGE_LIVENESS_TIMEOUT_MS = 60_000
 
 /**
  * Owns one WebSocket connection generation and the reconnect loop.
@@ -53,20 +59,29 @@ export class BridgeClient {
   private claim: BridgeClaim = 'replace'
   private reconnectClaim: BridgeClaim = 'replace'
   private ackTimer: ReturnType<typeof setTimeout> | undefined
+  private livenessTimer: ReturnType<typeof setTimeout> | undefined
+  private wakeConnected: (() => void) | undefined
 
   constructor(
     readonly sinks: BridgeSinks,
     private readonly probe: BridgeProbe = async () => true,
     /** Whether a disconnected client still has an active user-owned lease. */
     private readonly shouldReconnect: () => boolean = () => true,
-    /**
-     * Capabilities this build can serve beyond the text snapshot contract.
-     * Advertised on every `hello`: the host registers the developer-tools group
-     * only for an extension that claims it, and the user's own setting still
-     * gates every call.
-     */
-    private readonly capabilities: Pick<BridgeCaps, 'devTools'> = {},
+    /** Effective permissions, advertised on hello and whenever settings change. */
+    private capabilities: Pick<BridgeCaps, 'devTools' | 'pageContent'> = {},
   ) {}
+
+  private clientCaps(): BridgeCaps {
+    return { textOnly: true, snapshotMaxChars: DEFAULT_SNAPSHOT_MAX_CHARS, maxInteractiveItems: 60, ...this.capabilities }
+  }
+
+  /** Replace, never merge: an omitted capability is a revocation. */
+  updateCapabilities(next: Pick<BridgeCaps, 'devTools' | 'pageContent'>): void {
+    if (next.devTools?.version === this.capabilities.devTools?.version
+      && next.pageContent === this.capabilities.pageContent) return
+    this.capabilities = next
+    if (this.state === 'connected') this.send({ t: 'caps.update', caps: this.clientCaps() })
+  }
 
   /** Current coarse state (mirrors the last emitted sink value). */
   state: BridgeState = 'stopped'
@@ -93,6 +108,9 @@ export class BridgeClient {
   stop(): void {
     this.running = false
     this.clearAckTimer()
+    this.clearLivenessTimer()
+    this.wakeConnected?.()
+    this.wakeConnected = undefined
     this.ws?.close()
     this.ws = null
     this.emitState('stopped')
@@ -189,16 +207,12 @@ export class BridgeClient {
         continue
       }
 
-      // Authenticate: hello must be accepted before any other traffic.
+      // Remember the advertisement across the asynchronous handshake.
+      const advertised = this.capabilities
       socket.send(JSON.stringify({
         t: 'hello',
         token: this.token,
-        caps: {
-          textOnly: true,
-          snapshotMaxChars: DEFAULT_SNAPSHOT_MAX_CHARS,
-          maxInteractiveItems: 60,
-          ...this.capabilities,
-        },
+        caps: this.clientCaps(),
       } satisfies ClientFrame))
 
       let authed = false
@@ -218,6 +232,7 @@ export class BridgeClient {
             }
             return
           }
+          this.touchLiveness(socket)
           if (frame.t === 'ping') {
             socket.send(JSON.stringify({ t: 'pong' } satisfies ClientFrame))
             return
@@ -241,12 +256,20 @@ export class BridgeClient {
       }
 
       this.attempt = 0
+      if (advertised !== this.capabilities) this.send({ t: 'caps.update', caps: this.clientCaps() })
       this.emitState('connected')
+      this.touchLiveness(socket)
 
       await new Promise<void>((resolve) => {
-        socket.addEventListener('close', () => resolve(), { once: true })
-        socket.addEventListener('error', () => resolve(), { once: true })
+        const done = (): void => {
+          this.wakeConnected = undefined
+          resolve()
+        }
+        this.wakeConnected = done
+        socket.addEventListener('close', done, { once: true })
+        socket.addEventListener('error', done, { once: true })
       })
+      this.clearLivenessTimer()
       if (!this.running || generation !== this.generation) {
         socket.close()
         return
@@ -284,6 +307,27 @@ export class BridgeClient {
     if (this.ackTimer !== undefined) {
       clearTimeout(this.ackTimer)
       this.ackTimer = undefined
+    }
+  }
+
+  /** Restart the half-open watchdog for the authenticated socket. */
+  private touchLiveness(socket: WebSocket): void {
+    if (this.ws !== socket || !this.running) return
+    this.clearLivenessTimer()
+    this.livenessTimer = setTimeout(() => {
+      this.livenessTimer = undefined
+      if (this.ws !== socket || !this.running) return
+      // Closing starts teardown, and waking the wait ensures reconnect does not
+      // stall if a half-open socket never emits a close event.
+      socket.close()
+      this.wakeConnected?.()
+    }, BRIDGE_LIVENESS_TIMEOUT_MS)
+  }
+
+  private clearLivenessTimer(): void {
+    if (this.livenessTimer !== undefined) {
+      clearTimeout(this.livenessTimer)
+      this.livenessTimer = undefined
     }
   }
 

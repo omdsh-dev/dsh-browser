@@ -303,19 +303,19 @@ export function findElements(query: LocatorQuery): FoundElement[] {
 }
 
 /** Build the model-facing query result text. */
-export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf: (el: Element) => number | undefined): string {
+export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf: (el: Element) => number | undefined, frameId = 0): string {
   const description = query.selector !== undefined
     ? `selector "${query.selector}"`
     : query.text !== undefined
       ? `text "${query.text}"`
       : `role "${query.role ?? ''}"`
   if (found.length === 0) {
-    return `No elements matched ${description}. Call browser_snapshot without query for the page inventory, or loosen includeHidden.`
+    return `No elements matched ${description}. Try includeHidden=true or browser_snapshot without query.`
   }
   const lines = [`Found ${found.length} element(s) matching ${description}:`]
   for (const item of found) {
     const index = indexOf(item.element)
-    const identity = index === undefined ? '-' : `${formatElementRef(index)}`
+    const identity = index === undefined ? '-' : `${formatElementRef(index, frameId)}`
     const state = [
       item.visible ? undefined : 'hidden',
       item.editable ? 'editable' : undefined,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
+import { TOOL_ACTIONS } from '../src/tool-actions.ts'
 import { DEVTOOLS_TOOL_NAMES } from '../src/protocol.ts'
 import { defineDevTools, registerBrowserDevTools } from '../src/devtools-tools.ts'
 import { createBrowserToolCall } from '../src/tools.ts'
@@ -28,11 +29,15 @@ function makeHarness() {
 const OPTIONS = { toolTimeoutMs: 1_000, devToolsMaxChars: 24_000 }
 
 describe('registerBrowserDevTools', () => {
-  it('registers exactly the negotiated devtools names', () => {
+  it('groups all negotiated network operations under one tool', () => {
     const { ctx, call, registered } = makeHarness()
     const disposers = registerBrowserDevTools(ctx, call, OPTIONS)
-    expect(registered.map((entry) => entry.name)).toEqual([...DEVTOOLS_TOOL_NAMES])
-    expect(disposers.size).toBe(DEVTOOLS_TOOL_NAMES.length)
+    const names = registered.map((entry) => entry.name)
+    expect(names).toHaveLength(6)
+    expect(disposers.size).toBe(6)
+    expect(new Set([...names, ...Object.values(TOOL_ACTIONS.browser_devtools_network)])).toEqual(new Set(DEVTOOLS_TOOL_NAMES))
+    const schemas = registered.map(({ name, definition: { description, parameters } }) => ({ name, description, parameters }))
+    expect(JSON.stringify(schemas).length).toBeLessThan(6_000)
     for (const dispose of disposers.values()) dispose()
   })
 
@@ -47,7 +52,7 @@ describe('registerBrowserDevTools', () => {
     expect(elements.description).toContain('untrusted data')
     const evaluate = tools.find((tool) => tool.name === 'browser_console_eval')!
     expect(evaluate.description).toContain('untrusted data')
-    const requests = tools.find((tool) => tool.name === 'browser_devtools_list_requests')!
+    const requests = tools.find((tool) => tool.name === 'browser_devtools_network')!
     expect(requests.description).toContain('untrusted data')
   })
 
@@ -83,6 +88,35 @@ describe('registerBrowserDevTools', () => {
     const exec = { signal: new AbortController().signal, agent: { id: 'session-browser' } }
     await (tool.definition.execute as (args: unknown, e: typeof exec) => Promise<unknown>)({ action: 'start' }, exec)
     expect(requestTool).toHaveBeenCalledWith('browser_devtools_network', { action: 'start' }, exec.signal, 1_000, 'session-browser')
+  })
+
+  it('routes network actions with only their own parameters and explicit sensitive flags', async () => {
+    const { call, requestTool } = makeHarness()
+    const network = defineDevTools(call, OPTIONS).find((tool) => tool.name === 'browser_devtools_network')!
+    const signal = new AbortController().signal
+    const run = async (args: Record<string, unknown>) => network.execute(args, { signal } as Parameters<typeof network.execute>[1])
+    expect(network.parameters).toMatchObject({ required: ['action'], properties: {
+      action: { enum: ['start', 'stop', 'status', 'list', 'get', 'body'] },
+    } })
+    for (const action of ['start', 'stop', 'status']) {
+      await run({ action })
+      expect(requestTool).toHaveBeenLastCalledWith('browser_devtools_network', { action }, signal, 1_000)
+    }
+    const filters = { urlPattern: '/api', failedOnly: false, statusMax: 400, sinceIndex: 2 }
+    await run({ action: 'list', ...filters })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_devtools_list_requests', filters, signal, 1_000)
+    const detail = { index: 1, includeBody: true, includeSensitiveHeaders: false }
+    await run({ action: 'get', ...detail })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_devtools_get_request', detail, signal, 1_000)
+    const body = { index: 2, kind: 'request', includeSensitiveBody: true, maxChars: 500 }
+    await run({ action: 'body', ...body })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_devtools_request_body', body, signal, 1_000)
+    requestTool.mockClear()
+    for (const invalid of [{ action: 'get' }, { action: 'body', index: 0 }, { action: 'unknown' },
+      { action: 'list', includeSensitiveHeaders: true }, { action: 'stop', index: 1 }, { action: 'get', index: 1, kind: 'request' }]) {
+      await expect(run(invalid)).rejects.toThrow()
+    }
+    expect(requestTool).not.toHaveBeenCalled()
   })
 
   it('normalizes a result that carries no text', async () => {
