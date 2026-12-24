@@ -94,6 +94,10 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
 
+### 飞书工具（需显式开启）
+
+`browser_feishu` 只在已连接的扩展声明 `feishu` 能力时注册。扩展仅在**允许飞书工具**开启时声明这个工具。该开关关闭时，模型看不到它，旧调用也会直接拒绝。打开开关后扩展会重连，宿主再注册它。`action=read` 和 `action=write` 读写文档。表格动作为 `read_table`、`set_cell`、`insert_row`、`insert_column`、`delete_row`、`delete_column`。
+
 ### 开发者工具（高权限）
 
 Chrome 和 Edge 仅在开启**允许开发者工具**后声明该组能力，包括原生输入、系统粘贴和文件上传。Firefox 不声明调试器支持。完全控制浏览器和站点白名单不会开启开发者工具。

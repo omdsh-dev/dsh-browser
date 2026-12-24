@@ -19,6 +19,7 @@ import {
 } from './frames.ts'
 import { wrapUntrustedContent } from '../security/untrusted.ts'
 import { approvalPromptForCall, originFromUrl } from './authorization.ts'
+import { isFeishuReadCall, isFeishuToolName, isFeishuWriteCall } from './feishu-call.ts'
 import { waitForNextDocumentReady } from './navigation.ts'
 import type { ApprovalAuthorization, ApprovalPrompt } from '../security/approval.ts'
 import { getUiLocale } from '../i18n.ts'
@@ -143,6 +144,11 @@ export interface InputRuntime {
 export interface TabManagementContext {
   /** Skip all browser approval prompts after the user enables unrestricted access. */
   unrestrictedAccess: boolean
+  /**
+   * Allow the Feishu tool group. Defaults to false unless Settings → Allow
+   * Feishu tools is enabled.
+   */
+  allowFeishuTools?: boolean
   /** Controlled tab for the calling session, when one still exists. */
   controlledTabId?: number
   /** Rebind subsequent tools to one existing tab without activating it. */
@@ -188,6 +194,7 @@ async function sendAction(
   frame: TabFrame,
   budget?: ContentBudget,
   includePageDelta: boolean = false,
+  allowFeishuTools: boolean = false,
 ): Promise<unknown> {
   return chrome.tabs.sendMessage(tabId, {
     type: 'DSH_ACTION',
@@ -196,6 +203,7 @@ async function sendAction(
     frameId: frame.frameId,
     ...budget === undefined ? {} : { budget },
     ...includePageDelta ? { includePageDelta: true } : {},
+    ...allowFeishuTools ? { allowFeishuTools: true } : {},
   }, frame.documentId === undefined ? { frameId: frame.frameId } : { documentId: frame.documentId })
 }
 
@@ -886,6 +894,7 @@ async function dispatchOnce(
   commitAction?: () => void,
   rollbackActionCommit?: () => void,
   inputRuntime?: InputRuntime,
+  allowFeishuTools: boolean = false,
 ): Promise<ToolAnswer> {
   if (isCancelled(call, signal)) return cancelled()
   if (targetStillAllowed?.() === false) return targetChanged()
@@ -903,7 +912,7 @@ async function dispatchOnce(
   if (route !== 'content') {
     // Commit before dispatching: a trusted gesture cannot be withdrawn once the
     // browser has delivered it, so the deadline must not abort it mid-flight.
-    if (STATE_CHANGING_PAGE_TOOLS.has(call.name)) commitAction?.()
+    if (STATE_CHANGING_PAGE_TOOLS.has(call.name) || isFeishuWriteCall(call)) commitAction?.()
     const trusted = await dispatchTrustedInput(tabId, frame, call, budget, inputRuntime, includeActionDelta && hasSnapshotBaseline)
     if (trusted !== undefined) return trusted
     if (!syntheticFallback) {
@@ -919,7 +928,7 @@ async function dispatchOnce(
     ? waitForNextDocumentReady(tabId, frameId, frame.documentId, signal)
     : undefined
   let response: unknown
-  const stateChanging = STATE_CHANGING_PAGE_TOOLS.has(call.name)
+  const stateChanging = STATE_CHANGING_PAGE_TOOLS.has(call.name) || isFeishuWriteCall(call)
   try {
     if (stateChanging) commitAction?.()
     response = await sendAction(
@@ -928,6 +937,7 @@ async function dispatchOnce(
       frame,
       requestPageDelta ? budget : undefined,
       requestPageDelta,
+      allowFeishuTools,
     )
   } catch (error: unknown) {
     if (stateChanging && contentScriptReceiverMissing(error)) rollbackActionCommit?.()
@@ -964,7 +974,7 @@ async function dispatchOnce(
   } else {
     navigationWait?.cancel()
   }
-  if (call.name === 'browser_get_text') {
+  if (call.name === 'browser_get_text' || isFeishuToolName(call.name)) {
     return { ok: true, result: { text: wrapUntrustedContent(text, budget.maxChars) } }
   }
   const pageContent = requestPageDelta ? answerPageContent(response) : undefined
@@ -1288,10 +1298,20 @@ export async function dispatchToolCall(
   if (isTabManagementTool(call.name)) {
     return dispatchTabManagementTool(call, effectiveBudget, authorize, signal, tabManagement)
   }
+  // Feishu tools are opt-in. A leftover call is refused instead of prompting.
+  if (isFeishuToolName(call.name) && tabManagement.allowFeishuTools !== true) {
+    return {
+      ok: false,
+      error: {
+        code: 'action-failed',
+        message: 'Feishu tools are disabled in Settings. Enable Allow Feishu tools to offer these tools to the model.',
+      },
+    }
+  }
   // Privacy boundary: with sharing off, no page content may leave the page.
   if (!tabManagement.unrestrictedAccess
     && sharePageContent === 'off'
-    && (call.name === 'browser_snapshot' || call.name === 'browser_get_text' || call.name === 'browser_screenshot')) {
+    && (call.name === 'browser_snapshot' || call.name === 'browser_get_text' || call.name === 'browser_screenshot' || isFeishuReadCall(call))) {
     return { ok: false, error: { code: 'action-failed', message: 'Page content sharing is disabled in Settings > Page content sharing.' } }
   }
   const tab = targetTab ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
@@ -1357,6 +1377,7 @@ export async function dispatchToolCall(
       tabManagement.commitAction,
       tabManagement.rollbackActionCommit,
       tabManagement.input,
+      tabManagement.allowFeishuTools === true,
     )
   } catch (error: unknown) {
     if (isCancelled(call, signal)) return cancelled()
@@ -1402,6 +1423,7 @@ export async function dispatchToolCall(
         tabManagement.commitAction,
         tabManagement.rollbackActionCommit,
         tabManagement.input,
+        tabManagement.allowFeishuTools === true,
       )
     } catch (error: unknown) {
       const trustedFailureAnswer = devToolsFailure(error)

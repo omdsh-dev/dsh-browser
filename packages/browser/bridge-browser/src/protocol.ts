@@ -105,12 +105,42 @@ export interface BridgeCaps {
   maxInteractiveItems: number
   /** Present only when the connected extension supports the developer-tools group. */
   devTools?: DevToolsCaps
+  /** Present only when the connected extension has turned Feishu tools on. */
+  feishu?: FeishuCaps
   /** Effective page sharing. Older clients omit this field. */
   pageContent?: boolean
 }
 
+/**
+ * Feishu tool capability the extension advertises when the user turns the
+ * Feishu switch on. Absent while that switch is off, which keeps the group
+ * unregistered.
+ */
+export interface FeishuCaps {
+  /** Wire version of the Feishu tool group. */
+  version: typeof FEISHU_CAPS_VERSION
+}
+
 /** Version of the developer-tools tool group this plugin speaks. */
 export const DEVTOOLS_CAPS_VERSION = 1
+
+/** Version of the Feishu tool group this plugin speaks. */
+export const FEISHU_CAPS_VERSION = 1
+
+/**
+ * The Feishu group's wire action names (tool name == action name).
+ * Registered only while the connected extension advertises `caps.feishu`.
+ */
+export const FEISHU_TOOL_NAMES = [
+  'browser_feishu',
+] as const
+
+/** Earlier names for the same Feishu group. They stay gated if a leftover call arrives. */
+const FEISHU_TOOL_ALIASES = [
+  'browser_feishu',
+  'browser_feishu_markdown',
+  'browser_feishu_table',
+] as const
 
 /**
  * Developer-tools wire operations. The model uses one tool for all network actions.
@@ -325,12 +355,24 @@ function isCaps(value: unknown): value is BridgeCaps {
     // Optional: an older extension omits it and simply gets no devtools tools.
     && (caps.pageContent === undefined || typeof caps.pageContent === 'boolean')
     && (caps.devTools === undefined || isDevToolsCaps(caps.devTools))
+    && (caps.feishu === undefined || isFeishuCaps(caps.feishu))
 }
 
 /** Validate the optional developer-tools capability; unknown versions are unusable. */
 export function isDevToolsCaps(value: unknown): value is DevToolsCaps {
   return typeof value === 'object' && value !== null
     && (value as Record<string, unknown>).version === DEVTOOLS_CAPS_VERSION
+}
+
+/** Validate the optional Feishu capability; unknown versions are unusable. */
+export function isFeishuCaps(value: unknown): value is FeishuCaps {
+  return typeof value === 'object' && value !== null
+    && (value as Record<string, unknown>).version === FEISHU_CAPS_VERSION
+}
+
+/** Whether a wire name belongs to the opt-in Feishu tool group. */
+export function isFeishuToolName(name: string): boolean {
+  return (FEISHU_TOOL_ALIASES as readonly string[]).includes(name)
 }
 
 function isToolError(value: unknown): value is ToolError {

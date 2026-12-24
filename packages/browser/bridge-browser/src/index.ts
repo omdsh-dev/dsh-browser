@@ -34,6 +34,7 @@ import { BrowserContextInjector } from './browser-context.ts'
 import { createBrowserToolCall, registerBrowserTools } from './tools.ts'
 import { registerScreenshotTool } from './screenshot-tools.ts'
 import { registerBrowserDevTools } from './devtools-tools.ts'
+import { registerBrowserFeishuTools } from './feishu-tools.ts'
 import {
   BEACON_PORTS,
   BRIDGE_BROWSER_PAGES_PATH,
@@ -263,7 +264,11 @@ async function mountBridge(
     purgeSession,
     onCapsChange: caps => {
       // No active extension means no current consent to replay page data.
-      syncBrowserTools(caps !== undefined && caps.pageContent !== false, server.devToolsSupported())
+      syncBrowserTools(
+        caps !== undefined && caps.pageContent !== false,
+        server.devToolsSupported(),
+        server.feishuSupported(),
+      )
     },
   })
 
@@ -272,16 +277,18 @@ async function mountBridge(
 
   let pageContent = false
   let devTools = false
+  let feishu = false
   let disposers = new Map<string, () => void>()
   const disposeTools = (): void => {
     for (const dispose of disposers.values()) dispose()
     disposers.clear()
   }
-  const syncBrowserTools = (read: boolean, debug: boolean): void => {
-    if (disposers.size && pageContent === read && devTools === debug) return
+  const syncBrowserTools = (read: boolean, debug: boolean, feishuEnabled: boolean): void => {
+    if (disposers.size && pageContent === read && devTools === debug && feishu === feishuEnabled) return
     disposeTools()
     pageContent = read
     devTools = debug
+    feishu = feishuEnabled
     disposers = registerBrowserTools(ctx, server, {
       toolTimeoutMs: resolved.toolTimeoutMs,
       snapshotMaxChars: resolved.snapshotMaxChars,
@@ -290,17 +297,24 @@ async function mountBridge(
       pageContent: read,
     })
     if (read) disposers.set('browser_screenshot', registerScreenshotTool(ctx, server, resolved))
-    if (debug) {
+    if (debug || feishuEnabled) {
       const call = createBrowserToolCall(server, resolved.toolTimeoutMs)
-      for (const [name, dispose] of registerBrowserDevTools(ctx, call, resolved)) disposers.set(name, dispose)
+      if (debug) {
+        for (const [name, dispose] of registerBrowserDevTools(ctx, call, resolved)) disposers.set(name, dispose)
+      }
+      if (feishuEnabled) {
+        for (const [name, dispose] of registerBrowserFeishuTools(ctx, call, { toolTimeoutMs: resolved.toolTimeoutMs })) {
+          disposers.set(name, dispose)
+        }
+      }
     }
   }
   ctx.effect(() => {
-    syncBrowserTools(pageContent, devTools)
+    syncBrowserTools(pageContent, devTools, feishu)
     return disposeTools
   }, 'bridge-browser: browser tools')
 
-  const capabilities = () => ({ pageContent, devTools })
+  const capabilities = () => ({ pageContent, devTools, feishu })
   installBrowserProjection(ctx, capabilities)
   const systemPrompt = ctx.get('systemPrompt')
   if (systemPrompt !== undefined) {

@@ -47,14 +47,16 @@ import {
   type RespondResult,
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import type { ServerFrame } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
-import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
+import { BRIDGE_CONFIG_PATH, BRIDGE_PATH, DEVTOOLS_CAPS_VERSION, FEISHU_CAPS_VERSION, parseBridgeConfigPayload } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
+import { parsePageKeyRequest, dispatchPageKey } from './page-key.ts'
+import { parsePagePasteRequest, dispatchPagePaste } from './page-paste.ts'
+import { parsePagePointerRequest, dispatchPagePointer } from './page-pointer.ts'
 import { requestHostStart, requestHostStop } from './native-host.ts'
 import { BridgeClient, type BridgeClaim, type BridgeProbeResult, type BridgeState, type BridgeStopReason } from './bridge.ts'
 import { createRpc } from './rpc.ts'
 import { discoverInstances, planDiscovery, readBridgeConfig } from './discovery.ts'
 import { frameDocumentKey, listTabFrames } from './frames.ts'
 import { normalizeBrowserCall } from './browser-call.ts'
-import { dispatchPageKey, parsePageKeyRequest } from './page-key.ts'
 import {
   dispatchOpenTab,
   dispatchToolCall,
@@ -115,6 +117,8 @@ export interface Settings {
    * advertise the group, and the origin allowlist cannot enable it.
    */
   allowDevTools: boolean
+  /** Allow the Feishu document tool. Off by default, and the tool stays unloaded while it is off. */
+  allowFeishuTools: boolean
   /** Origins whose state-changing actions may run without another prompt. */
   trustedActionOrigins: string[]
   /** Show an OS notification when no side panel can display an approval. */
@@ -133,6 +137,7 @@ const SETTINGS_DEFAULTS: Settings = {
   sharePageContent: 'auto',
   unrestrictedBrowserAccess: false,
   allowDevTools: false,
+  allowFeishuTools: false,
   trustedActionOrigins: [],
   approvalNotifications: true,
   autoResumeSession: true,
@@ -589,6 +594,7 @@ function normalizeSettings(candidate: Settings): Settings {
     // A browser without a debugger API can never use the developer tools, so
     // the persisted choice is kept but the runtime path stays disabled.
     allowDevTools: candidate.allowDevTools === true && devToolsCapability,
+    allowFeishuTools: candidate.allowFeishuTools === true,
     trustedActionOrigins: trusted,
     approvalNotifications: candidate.approvalNotifications !== false,
     autoResumeSession: candidate.autoResumeSession !== false,
@@ -741,10 +747,11 @@ function devToolsAllowed(): boolean {
   return settingsLoaded && devToolsEnabled && settings.allowDevTools
 }
 
-function browserCapabilities(): Pick<BridgeCaps, 'pageContent' | 'devTools'> {
+function browserCapabilities(): Pick<BridgeCaps, 'pageContent' | 'devTools' | 'feishu'> {
   return {
     pageContent: pageSharingAllowed(),
     ...devToolsAllowed() ? { devTools: { version: DEVTOOLS_CAPS_VERSION } } : {},
+    ...settings.allowFeishuTools ? { feishu: { version: FEISHU_CAPS_VERSION } } : {},
   }
 }
 
@@ -1628,6 +1635,7 @@ function routeToolCall(call: ToolCall): void {
         input: inputRuntime,
         commitAction,
         rollbackActionCommit,
+        allowFeishuTools: settings.allowFeishuTools,
       },
     )
   }
@@ -1662,7 +1670,7 @@ function routeToolCall(call: ToolCall): void {
           controller.signal,
           target,
           () => target.id !== undefined && tabAffinity.allowsTarget(target.id, call.sessionId),
-          { unrestrictedAccess, input: inputRuntime, commitAction, rollbackActionCommit },
+          { unrestrictedAccess, input: inputRuntime, commitAction, rollbackActionCommit, allowFeishuTools: settings.allowFeishuTools },
         ))
   ).then(
     async (answer) => {
@@ -2071,6 +2079,38 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       return
     }
     void dispatchPageKey(sender.tab.id, sender.frameId ?? 0, request).then(
+      (accepted) => { sendResponse({ ok: true, accepted }) },
+      () => { sendResponse({ ok: false, accepted: false }) },
+    )
+    return true
+  }
+  if (type === 'DSH_PAGE_PASTE') {
+    if (!settings.allowFeishuTools) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    const request = parsePagePasteRequest(message)
+    if (request === undefined) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    void dispatchPagePaste(sender.tab.id, sender.frameId ?? 0, request).then(
+      (accepted) => { sendResponse({ ok: true, accepted }) },
+      () => { sendResponse({ ok: false, accepted: false }) },
+    )
+    return true
+  }
+  if (type === 'DSH_PAGE_POINTER') {
+    if (!settings.allowFeishuTools) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    const request = parsePagePointerRequest(message)
+    if (request === undefined) {
+      sendResponse({ ok: false, accepted: false })
+      return
+    }
+    void dispatchPagePointer(sender.tab.id, sender.frameId ?? 0, request).then(
       (accepted) => { sendResponse({ ok: true, accepted }) },
       () => { sendResponse({ ok: false, accepted: false }) },
     )

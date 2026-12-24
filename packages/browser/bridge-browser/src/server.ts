@@ -28,6 +28,8 @@ import {
   HELLO_TIMEOUT_MS,
   PING_INTERVAL_MS,
   isDevToolsCaps,
+  isFeishuCaps,
+  isFeishuToolName,
   parseBridgeFrame,
   type BridgeFrame,
   type BridgeCaps,
@@ -212,6 +214,9 @@ export class BridgeServer {
     if (conn === null) {
       throw new BridgeToolError('bridge-closed', 'no browser extension is connected to the bridge')
     }
+    if (isFeishuToolName(name) && !this.feishuSupported()) {
+      throw new BridgeToolError('action-failed', 'Feishu tools are disabled in Settings. Enable Allow Feishu tools to offer these tools to the model.')
+    }
     // A caller that already aborted must not dispatch: the abort listener
     // below does not replay for pre-aborted signals, so the call would be
     // sent to the extension and executed despite the cancellation.
@@ -377,6 +382,14 @@ export class BridgeServer {
    */
   devToolsSupported(): boolean {
     return isDevToolsCaps(this.liveConnection()?.clientCaps.devTools)
+  }
+
+  /**
+   * Whether the connected extension has turned the Feishu tool on.
+   * @returns true only for a live connection whose `hello` advertised Feishu tools.
+   */
+  feishuSupported(): boolean {
+    return isFeishuCaps(this.current?.clientCaps.feishu)
   }
 
   private attach(ws: WebSocket, remoteAddress: string | undefined, origin: string | undefined, ifIdle: boolean): void {

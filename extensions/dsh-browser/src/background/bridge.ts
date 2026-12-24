@@ -68,7 +68,7 @@ export class BridgeClient {
     /** Whether a disconnected client still has an active user-owned lease. */
     private readonly shouldReconnect: () => boolean = () => true,
     /** Effective permissions, advertised on hello and whenever settings change. */
-    private capabilities: Pick<BridgeCaps, 'devTools' | 'pageContent'> = {},
+    private capabilities: Pick<BridgeCaps, 'devTools' | 'pageContent' | 'feishu'> = {},
   ) {}
 
   private clientCaps(): BridgeCaps {
@@ -76,9 +76,10 @@ export class BridgeClient {
   }
 
   /** Replace, never merge: an omitted capability is a revocation. */
-  updateCapabilities(next: Pick<BridgeCaps, 'devTools' | 'pageContent'>): void {
+  updateCapabilities(next: Pick<BridgeCaps, 'devTools' | 'pageContent' | 'feishu'>): void {
     if (next.devTools?.version === this.capabilities.devTools?.version
-      && next.pageContent === this.capabilities.pageContent) return
+      && next.pageContent === this.capabilities.pageContent
+      && next.feishu?.version === this.capabilities.feishu?.version) return
     this.capabilities = next
     if (this.state === 'connected') this.send({ t: 'caps.update', caps: this.clientCaps() })
   }

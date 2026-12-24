@@ -24,6 +24,7 @@ Browser pages are rendered as structured text with a numbered interactive-elemen
 | Inspect elements / CSS | `browser_devtools_elements` / `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | High privilege: computed styles, box model, matched rules, live CSS and attribute edits for debugging |
 | Run page JavaScript | `browser_console_eval` / `browser_console_logs` | High privilege: evaluate in the page's own context and read recorded console output |
 | Capture network | `browser_devtools_network` | Requires DevTools consent. Use `action` to `start`, `stop`, check `status`, or `list` requests. Use a listed `index` for `get` or `body`. Credential headers and likely authentication bodies are redacted by default. |
+| Feishu document | `browser_feishu` | Opt-in. Off by default, and the tool is not loaded while the switch is off. Reads and writes document Markdown and edits tables. |
 | Chat with images | `session.prompt` / `session.attachment` | Host-gated image selection, image-only sends, and durable history previews |
 | Quote what you highlight | side panel composer | The text you select in the page becomes a quote in the composer and rides along with your next message |
 
@@ -116,6 +117,10 @@ The developer-tools group drives the controlled tab through the Chrome debugger 
 - **One debugger per tab**: Chrome and Edge refuse a second debugger, so the browser's own DevTools cannot stay open on the same tab while capture is attached. The tool result explains this and tells you to close DevTools on that tab.
 - **Data handling**: capture is in memory only, bounded to 200 requests and 500 console entries, and resets on attach and on every top-level navigation. `Authorization`, `Cookie`, `Set-Cookie`, and similar header values are shown as `[redacted]` unless a call explicitly opts in, and bodies of authentication-shaped URLs are redacted by default.
 - **Platform**: Chrome and Edge. The Firefox build does not request the `debugger` permission, so the host never registers the group there.
+
+## Feishu tools (opt-in)
+
+**Allow Feishu tools** is off by default. While it is off, the extension does not advertise `browser_feishu`, the host does not register it, and a leftover call is refused. Turning the switch on reconnects the bridge so that tool loads. Ordinary page tools still work on a Feishu page without this switch. `action=read` and `action=write` use the document as Markdown. `action=read_table`, `set_cell`, `insert_row`, `insert_column`, `delete_row`, and `delete_column` use a table.
 
 ## Permissions
 

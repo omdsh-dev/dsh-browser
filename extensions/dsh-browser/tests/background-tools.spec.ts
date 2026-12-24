@@ -341,6 +341,25 @@ describe('dispatchToolCall', () => {
     expect(followTab).not.toHaveBeenCalled()
   })
 
+  it('blocks Feishu tools when the Feishu switch is disabled', async () => {
+    const chromeMock = mockChrome({ tab: { id: 7, url: 'https://example.feishu.cn/wiki/doc' } })
+
+    await expect(dispatchToolCall(
+      { id: 'feishu-disabled', name: 'browser_feishu', args: { action: 'read' } },
+      'auto',
+      undefined,
+      undefined,
+      undefined,
+      { id: 7, url: 'https://example.feishu.cn/wiki/doc' },
+      undefined,
+      { unrestrictedAccess: false, allowFeishuTools: false },
+    )).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'action-failed', message: expect.stringContaining('Feishu tools are disabled') },
+    })
+    expect(chromeMock.sendMessage).not.toHaveBeenCalled()
+  })
+
   it('keeps the page-sharing privacy boundary ahead of tab access', async () => {
     const chromeMock = mockChrome({ tab: { id: 7, url: 'https://example.com' } })
 

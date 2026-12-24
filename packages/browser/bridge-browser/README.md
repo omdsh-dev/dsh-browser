@@ -112,6 +112,10 @@ Each `respond` carries a globally unique transport id as well as the host intera
 
 Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_tabs { action: "follow", tabId, activate: true }` brings the controlled page to the front.
 
+### Feishu tools (opt-in)
+
+`browser_feishu` is registered only while the connected extension advertises the `feishu` capability. The extension advertises that tool only while **Allow Feishu tools** is on. While the switch is off, the model is not offered this tool, and a leftover call is refused. Turning the switch on reconnects so the host can register it. `action=read` and `action=write` cover the document. Table actions are `read_table`, `set_cell`, `insert_row`, `insert_column`, `delete_row`, and `delete_column`.
+
 ### Developer tools (high privilege)
 
 Chrome and Edge advertise this group only when **Allow developer tools** is enabled. It also controls native input, system paste and file uploads. Firefox does not advertise debugger support. Unrestricted browser control and origin trust cannot enable it.
