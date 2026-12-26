@@ -116,8 +116,8 @@ describe('model-facing browser history', () => {
     expect(JSON.stringify(projected)).not.toMatch(/action=list|secret|browser_console|toolCallId/)
   })
 
-  it('replaces stale schemas and reindexes shared prompt deltas without changing other tools', () => {
-    const stale = { ...schema('browser_type'), parameters: { trusted: { type: 'boolean' } } }
+  it.each(['trusted', 'slowly'])('removes stale %s input and reindexes mixed prompt deltas', (field) => {
+    const stale = { ...schema('browser_type'), parameters: { [field]: { type: 'boolean' } } }
     const disabled = schema('browser_upload')
     const other = schema('other')
     const section = { name: 'tool:bridge-browser', order: 107, state: 'active', contentIndex: 0 }
@@ -137,7 +137,7 @@ describe('model-facing browser history', () => {
       ],
     } as unknown as GenerateOptions
     const filtered = projectBrowserRequest(request, off, schema)
-    expect(JSON.stringify(filtered)).not.toMatch(/browser_(snapshot|upload|console)|trusted|obsolete|old notice/)
+    expect(JSON.stringify(filtered)).not.toMatch(/browser_(snapshot|upload|console)|"slowly"|"trusted"|obsolete|old notice/)
     expect(filtered.system).toBe('Keep this\n' + browserPrompt(off) + '\nAvoid [unavailable]')
     expect(filtered.messages[1]).toMatchObject({
       content: [text('other guidance')], source: { sections: [{ name: 'other', contentIndex: 0 }] },

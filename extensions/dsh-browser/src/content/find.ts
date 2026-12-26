@@ -324,6 +324,5 @@ export function renderFound(found: FoundElement[], query: LocatorQuery, indexOf:
     const label = item.label.length > LABEL_MAX_CHARS ? `${item.label.slice(0, LABEL_MAX_CHARS - 1)}…` : item.label
     lines.push(`  ${identity} ${item.role} "${label}" · selector=${item.selector}${state === '' ? '' : ` · ${state}`}`)
   }
-  lines.push('Act on a ref from this list. If a ref is missing, use the selector.')
   return lines.join('\n')
 }

@@ -24,12 +24,30 @@ describe('buildSnapshot', () => {
     expect(text).toContain('Title: 示例页标题')
     expect(text).toContain('Main content:')
     expect(text).toContain('Interactive elements:')
-    expect(text).toContain('Form fields:')
+    expect(text.match(/\[ref=/g)).toHaveLength(view.items.length)
     expect(text).toContain('[ref=e')
     expect(text).toContain('登录')
     expect(text).toContain('user@example.com')
     expect(text).toContain('value="••••"')
     expect(text).not.toContain('hunter2')
+  })
+
+  it('keeps fields outside the item budget and masks inline values in full and delta output', () => {
+    document.body.innerHTML = '<input type="password" value="secret" required><input aria-label="City" value="Shanghai">'
+    const ids = new ElementIds()
+    const options = { frameId: 3, budget: { ...BUDGET, maxItems: 1 } }
+    const view = buildSnapshot(ids, options, null)
+    const text = renderSnapshot(view, false)
+    expect(text).toContain('[ref=f3e1] value="••••" required')
+    expect(text).toContain('[ref=f3e2] City (text) value="Shanghai"')
+    expect(text).not.toContain('secret')
+    const inputs = document.querySelectorAll('input')
+    inputs[0]!.required = false
+    inputs[1]!.value = 'Beijing'
+    const delta = renderSnapshot(buildSnapshot(ids, { ...options, delta: true }, view), true)
+    expect(delta).toContain('[ref=f3e1] value="••••"')
+    expect(delta).toContain('[ref=f3e2] City (text) value="Beijing"')
+    expect(delta).not.toMatch(/secret|required|Shanghai/)
   })
 
   it('increments versions and keeps element ids stable', () => {
@@ -76,7 +94,7 @@ describe('buildSnapshot', () => {
     const firstText = renderSnapshot(first, false)
 
     expect(firstText).toContain('checkbox "邮件通知" [ref=e1] [unchecked]')
-    expect(firstText).toContain('checked=false')
+    expect(firstText.match(/\[ref=e1\]/g)).toHaveLength(1)
     expect(firstText).not.toContain('value="on"')
 
     checkbox.checked = true
@@ -84,7 +102,7 @@ describe('buildSnapshot', () => {
     const secondText = renderSnapshot(second, true)
     expect(second.changed).toContain(ids.indexOf(checkbox))
     expect(secondText).toContain('checkbox "邮件通知" [ref=e1] [checked]')
-    expect(secondText).toContain('checked=true')
+    expect(secondText.match(/\[ref=e1\]/g)).toHaveLength(1)
   })
 
   it('includes changed main content in delta snapshots', () => {

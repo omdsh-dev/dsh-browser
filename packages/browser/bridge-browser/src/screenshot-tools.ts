@@ -81,12 +81,11 @@ export function registerScreenshotTool(
 
   const tool = defineTool({
     name: 'browser_screenshot',
-    description: 'Capture the active HTTP(S) viewport in a focused window. Visible fields are unmasked.',
+    description: 'Focused window, active HTTP(S) viewport. Fields unmasked.',
     parameters: {
       format: {
         type: 'string',
         enum: ['png', 'jpeg'],
-        description: 'Default png.',
       },
       quality: {
         type: 'number',

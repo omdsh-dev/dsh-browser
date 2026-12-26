@@ -10,10 +10,10 @@ dsh 的**浏览器操作端**：让模型直接读取并操作你在浏览器里
 
 | 能力 | 动作 | 说明 |
 |---|---|---|
-| 读取页面 | `browser_snapshot` | 标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`frame` 单读 iframe，`query` 定位任意元素并给出 ref 和选择器 |
+| 读取页面 | `browser_snapshot` | 标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读 iframe，`query` 定位任意元素并给出 ref 和选择器 |
 | 截取可视区域 | `browser_screenshot` | 捕获可见像素，不遮盖字段；除非启用了完全控制，否则需要截图审批 |
-| 点击 | `browser_click` | 按 ref 或选择器点击、双击；支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 按 ref 输入文本，`replace` 或 `clear` 清空重填；`submit` 随后按下 Enter；`mode` 选择光标插入或逐字符按键 |
+| 点击 | `browser_click` | 按 ref 或 CSS 选择器点击，用 `clicks: 2` 双击。支持鼠标按键和修饰键 |
+| 文本 | `browser_type` | 按 ref 或向当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "keystrokes"` 需开启开发者工具。 |
 | 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键；可选 ref 会先聚焦目标 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 / 文件 | `browser_clipboard` / `browser_upload` | 写入或粘贴文本与富文本；把本机文件附加到 file input |
