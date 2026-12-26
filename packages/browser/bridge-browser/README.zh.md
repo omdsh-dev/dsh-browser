@@ -63,6 +63,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 - `/api` 载体钉在回环上的方法（`settings.*`、`credentials.*`、`host.pickDirectory`、`host.openPath`）对非回环来源**即使 token 正确也拒绝**——对 `--host 0.0.0.0` 部署的纵深防御。
 - 同一时间只有一个活动连接。通过 `/ext/bridge` 认证的新连接会接管连接，并以状态码 `4000` 关闭原连接。`/ext/bridge/idle` 在认证后原子检查连接是否空闲；服务已有使用者时，以状态码 `4003` 关闭申请者的连接，并保留当前连接。
 - 发现信标（固定回环端口上的 `/ext/bridge-config`）给出桥接地址、宿主 pid、启动时间和 `idleClaim: true` 能力标记。它只绑定 `127.0.0.1`，不发送 CORS 响应头；HTTP 请求和 WebSocket 握手均检查 `Host` 请求头，拒绝外部域名和错误端口，防止 DNS rebinding。响应内容不携带 bearer token。宿主绑定非回环地址时，整个信标会被跳过。
+- 宿主 Web 服务本身可被访问时，`/ext/bridge-config` 按请求的 `Host`（以及存在时的 `X-Forwarded-Host` / `X-Forwarded-Proto`）生成主机名，并保留桥接端口，避免局域网客户端被要求去连本机 `127.0.0.1`。
 - 桥是 confused-deputy 边界而非通用认证层：不要把 `dsh web --host 0.0.0.0` 暴露在不信任的网络上。
 - 抽取的页面文字会标记为模型的不可信输入。页面读取遵循扩展的询问/自动/关闭策略；状态变更工具必须经过按 origin 的侧边栏决策，没有侧边栏时失败关闭。同源后续操作可只在当前侧栏会话中临时信任，永久信任仍需显式设置。
 
