@@ -483,7 +483,7 @@ describe('real Loader composition', () => {
     expect(JSON.stringify(off.messages)).not.toContain(traffic)
     expect(JSON.stringify(off)).not.toMatch(/browser_(devtools|console|upload|snapshot|get_text|screenshot)|previous-page-secret|keystrokes|"trusted"/)
     expect(JSON.stringify(off.messages)).toContain('First turn')
-    expect(off.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(8)
+    expect(off.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(9)
 
     send(capabilityClient.ws, { t: 'caps.update', caps: base })
     await waitFor(() => tools.get('browser_snapshot') !== undefined)
@@ -493,7 +493,7 @@ describe('real Loader composition', () => {
     expect(JSON.stringify(read.messages)).not.toMatch(/action=get|traffic/)
     expect(read.messages.filter(m => m.role === 'user' && m.source?.kind === BROWSER_CONTEXT_KIND
       && m.source.form === 'recall')).toMatchObject([{ content: [{ text: expect.stringContaining(traffic) }] }])
-    expect(read.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(11)
+    expect(read.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(12)
 
     send(capabilityClient.ws, { t: 'caps.update', caps: { ...base, devTools: { version: 1 } } })
     await waitFor(() => tools.get('browser_console_eval') !== undefined)
@@ -501,14 +501,14 @@ describe('real Loader composition', () => {
     expect(requests).toHaveLength(5)
     expect(restored.messages.some(m => m.role === 'tool' && m.toolCallId === 'traffic')).toBe(true)
     expect(JSON.stringify(restored.messages).split(traffic)).toHaveLength(2)
-    expect(restored.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(18)
+    expect(restored.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(19)
     expect(JSON.stringify(restored.messages).match(/Use browser_devtools_/g)).toHaveLength(1)
     expect(JSON.stringify(restored.tools)).toContain('keystrokes')
 
     send(capabilityClient.ws, { t: 'caps.update', caps: { ...base, pageContent: false, devTools: { version: 1 } } })
     await waitFor(() => tools.get('browser_snapshot') === undefined)
     const debug = await step('Fifth turn')
-    expect(debug.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(15)
+    expect(debug.tools?.filter(tool => tool.name.startsWith('browser_'))).toHaveLength(16)
     expect(JSON.stringify(debug)).not.toMatch(/browser_(snapshot|get_text|screenshot)|previous-page-secret/)
     expect(JSON.stringify(debug.messages).match(/Use browser_devtools_/g)).toHaveLength(1)
 
