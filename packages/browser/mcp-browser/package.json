@@ -19,7 +19,7 @@
     "build": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "0.4.0-rc.1",
     "@modelcontextprotocol/sdk": "^1.22.0",
     "@yuxianglin/dsh-bridge-browser": "workspace:*"
   },
