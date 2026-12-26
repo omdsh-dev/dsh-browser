@@ -19,12 +19,17 @@ const acceptors: WebSocketServer[] = []
 const restrictsLowPorts = process.platform === 'linux' && process.getuid?.() !== 0
   && Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) > 1
 
-async function startBeacon(ports: number[], info?: { pid: number; startedAt: string }): Promise<DiscoveryBeacon> {
+async function startBeacon(
+  ports: number[],
+  info?: { pid: number; startedAt: string },
+  hostPort?: number,
+): Promise<DiscoveryBeacon> {
   const acceptor = new WebSocketServer({ noServer: true })
   acceptors.push(acceptor)
   const beacon = await startDiscoveryBeacon({
     ports,
     info,
+    ...(hostPort === undefined ? {} : { hostPort }),
     onUpgrade: (req, socket, head, ifIdle) => {
       acceptor.handleUpgrade(req, socket, head, ws => { ws.send(JSON.stringify({ ifIdle })) })
     },
@@ -145,6 +150,17 @@ describe('startDiscoveryBeacon', () => {
       beacon: true,
       pid: 4242,
       startedAt: '2026-10-18T00:00:00.000Z',
+    })
+  })
+
+  it('includes httpOrigin when the host HTTP port is known', async () => {
+    const port = await freePort()
+    await startBeacon([port], undefined, 56_751)
+    const response = await send(port, '/ext/bridge-config')
+    expect(JSON.parse(response.body)).toMatchObject({
+      wsUrl: `ws://127.0.0.1:${port}/ext/bridge`,
+      beacon: true,
+      httpOrigin: 'http://127.0.0.1:56751',
     })
   })
 
