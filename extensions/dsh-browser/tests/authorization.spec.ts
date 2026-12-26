@@ -137,6 +137,16 @@ describe('approvalPromptForCall', () => {
     }), 'auto', FRAMES, 'en')?.summary).toBe(
       'Enter 6 characters in element [3] (the text is not shown in this dialog)',
     )
+    expect(approvalPromptForCall(call('browser_click', {
+      selector: '#work-list .add-btn',
+    }), 'auto', FRAMES, 'en')?.summary).toBe(
+      'Click selected element (#work-list .add-btn)',
+    )
+    expect(approvalPromptForCall(call('browser_click', {
+      text: '添加',
+    }), 'auto', FRAMES, 'en')?.summary).toBe(
+      'Click element with text “添加”',
+    )
     expect(approvalPromptForCall(call('browser_snapshot'), 'ask', FRAMES, 'en')?.summary)
       .toBe('Read the current page and accessible iframes')
   })

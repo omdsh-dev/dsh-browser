@@ -171,6 +171,7 @@ describe('registerBrowserTools', () => {
     // 元素编号和 selector 互斥，由扩展验证实际目标。
     expect(click.properties.index).toBeDefined()
     expect(click.properties.selector).toBeDefined()
+    expect(click.properties.text).toBeDefined()
     expect(click.properties.action).toBeDefined()
     expect(click.required ?? []).not.toContain('index')
   })

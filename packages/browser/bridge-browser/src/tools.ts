@@ -200,9 +200,10 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
 
   const click = (): ToolDefinition => defineTool({
     name: 'browser_click',
-    description: 'Click by ref, index, or selector, with frame for iframes.',
+    description: 'Click by ref, index, selector, or visible text, with frame for iframes.',
     parameters: {
       ...TARGET,
+      text: { type: 'string', description: 'Visible text when no ref or selector is available.' },
       action: { type: 'string', enum: ['click', 'dblclick'] },
       button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default left.' },
       clicks: { type: 'number', description: '1-3, default 1.' },

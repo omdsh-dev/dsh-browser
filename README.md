@@ -51,9 +51,9 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 
 | Capability | Tool | Notes |
 |---|---|---|
-| Read page | `browser_snapshot` | Structured text snapshot: title, URL, main text, numbered controls with refs, and masked form fields; `delta: true` returns only changes, `frame` reads one iframe, and `query` locates any element by text/selector/role and returns its ref and selector |
-| Click | `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers |
-| Text | `browser_type` | React/Vue-compatible input by ref; `replace` or `clear` clears the field first, `submit` presses Enter, and `mode` selects caret insertion or per-character key events |
+| Read page | `browser_snapshot` | Structured text snapshot: title, URL, main text, numbered controls with refs (including heuristic clickables and overlay options), and masked form fields; `delta: true` returns only changes, `frame` reads one iframe, `region` scopes text and inventory, and `query` locates any element by text/selector/role and returns its ref and selector |
+| Click | `browser_click` | Click or double-click by ref, selector, or visible text; supports mouse buttons and modifiers. Nested heuristics expose `depth`; open picker panels expose `[overlay]` options |
+| Text | `browser_type` | React/Vue-compatible input by ref; `replace` or `clear` clears the field first, `submit` presses Enter, and `mode` selects caret insertion or per-character key events. Hidden date/select inputs are listed with masked values; writing them does not update controlled pickers |
 | Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional `ref` focuses the target first. `action: down/up` holds a key across calls and `repeat` repeats it |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event or a real platform shortcut |
@@ -69,6 +69,14 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 | Continue generating | side panel | Continue an interrupted response when the host offers it |
 
 Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
+
+### Known limits
+
+- Closed Shadow DOM is not readable from the content script.
+- Nested heuristic controls expose `depth`; when a shallow click does nothing, retry a higher-depth sibling on the same chain.
+- Open picker panels expose `[overlay]` options; prefer visible text such as `2024` / `01` for year or month cells.
+- Visually hidden inputs are listed with masked values so agents can address them; assigning them with `browser_type` will not open panels or update React/Vue picker state — click overlay cells instead.
+- Enter does not synthesize form submit while a floating picker or dropdown is open.
 
 ## Detailed installation and usage
 
