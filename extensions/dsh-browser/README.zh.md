@@ -13,7 +13,7 @@ dsh 的**浏览器操作端**：让模型直接读取并操作你在浏览器里
 | 读取页面 | `browser_snapshot` | 标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读 iframe，`query` 定位任意元素并给出 ref 和选择器 |
 | 截取可视区域 | `browser_screenshot` | 捕获可见像素，不遮盖字段；除非启用了完全控制，否则需要截图审批 |
 | 点击 | `browser_click` | 按 ref、编号或 CSS 选择器点击。`clicks` 可取 1–3，用 `clicks: 2` 双击。支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 向目标或当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。 |
+| 文本 | `browser_type` | 向目标或当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。file input 会被拒绝，请改用 `browser_upload`。 |
 | 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键；可选目标会先聚焦 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 / 文件 | `browser_clipboard` / `browser_upload` | 写入或粘贴文本与富文本；按绝对路径把本机文件附加到 file input。系统粘贴和上传需要在 Chrome 或 Edge 上开启开发者工具 |

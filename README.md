@@ -58,7 +58,7 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 | Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional target is focused first. `action: down/up` holds a key across calls and `repeat` repeats it |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event, or as a real platform shortcut with `method: "system"` when developer tools are enabled |
-| Files | `browser_upload` | Attach local files by absolute path to an `input[type=file]` (Chrome and Edge, with developer tools enabled) |
+| Files | `browser_upload` | Attach local files by absolute path to an `input[type=file]` (Chrome and Edge, with developer tools enabled). `browser_type` rejects file inputs and points here |
 | Navigate | `browser_navigate` | Navigation inside the controlled tab. `action` is `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload` |
 | Manage tabs | `browser_tabs` | `action=list` returns accessible tabs with stable IDs, titles, URLs, window/index metadata, and active/controlled state. `open` opens an HTTP(S) `url` in a new tab and controls it. `follow` and `close` take a listed `tabId`. `activate` defaults to true for `open` and false for `follow` |
 | New window | `browser_open_window` | Open an HTTP(S) URL in a new browser window and follow it. `focused: false` opens without stealing focus |

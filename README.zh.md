@@ -58,7 +58,7 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 | 按键 | `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦；`action: down/up` 跨调用按住，`repeat` 重复 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 | `browser_clipboard` | `write` 写入系统剪贴板（文本/HTML）；`paste` 以粘贴事件粘贴到页面，开启开发者工具后可用 `method: "system"` 发送真实快捷键 |
-| 文件 | `browser_upload` | 按绝对路径把本机文件附加到 `input[type=file]`（Chrome、Edge，需开启开发者工具） |
+| 文件 | `browser_upload` | 按绝对路径把本机文件附加到 `input[type=file]`（Chrome、Edge，需开启开发者工具）。`browser_type` 遇到 file input 会报错并提示改用本工具 |
 | 页面导航 | `browser_navigate` | 受控标签页内导航。`action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload` |
 | 管理标签页 | `browser_tabs` | `action=list` 列出可访问标签页的稳定 ID、标题、URL、窗口/顺序以及活动/受控状态。`open` 用 HTTP(S) `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭 |
 | 新窗口 | `browser_open_window` | 在新浏览器窗口打开 HTTP(S) 地址并跟随。`focused: false` 时不抢焦点 |

@@ -755,6 +755,28 @@ describe('BridgeServer', () => {
     expect(caps.filter((item) => item === undefined)).toHaveLength(1)
   })
 
+  it.each(['browser pages', 'browser read', 'Feishu support'] as const)(
+    'treats a socket that left OPEN as disconnected for %s', async (caller) => {
+      const caps: Array<unknown> = []
+      const h = await startBridge({ onCapsChange: (next) => { caps.push(next) } })
+      harnesses.push(h)
+      const { ws, frames } = await connect(h.url)
+      send(ws, { t: 'hello', token: TOKEN, caps: { ...CAPS, feishu: { version: 1 } } })
+      await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+      expect(h.bridge.feishuSupported()).toBe(true)
+
+      const slot = h.bridge as unknown as { current: { ws: { _readyState: number } } | null }
+      slot.current!.ws._readyState = WebSocket.CLOSING
+      const signal = new AbortController().signal
+      const closed = { code: 'bridge-closed', message: 'no browser extension is connected to the bridge' }
+      if (caller === 'browser pages') await expect(h.bridge.requestBrowserPages(signal)).rejects.toMatchObject(closed)
+      else if (caller === 'browser read') await expect(h.bridge.requestBrowserRead('s', 1, signal)).rejects.toMatchObject(closed)
+      else expect(h.bridge.feishuSupported()).toBe(false)
+      expect(slot.current).toBeNull()
+      expect(caps.filter((item) => item === undefined)).toHaveLength(1)
+      ws.terminate()
+    })
+
   it('closes sockets on unparseable frames and ignores client-only frames when ready', async () => {
     const h = await startBridge()
     harnesses.push(h)

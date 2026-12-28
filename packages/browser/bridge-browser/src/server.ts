@@ -331,7 +331,7 @@ export class BridgeServer {
     signal: AbortSignal,
     timeoutMs: number,
   ): Promise<unknown> {
-    const conn = this.current
+    const conn = this.liveConnection()
     if (conn === null) {
       return Promise.reject(new BridgeToolError('bridge-closed', 'no browser extension is connected to the bridge'))
     }
@@ -389,7 +389,7 @@ export class BridgeServer {
    * @returns true only for a live connection whose `hello` advertised Feishu tools.
    */
   feishuSupported(): boolean {
-    return isFeishuCaps(this.current?.clientCaps.feishu)
+    return isFeishuCaps(this.liveConnection()?.clientCaps.feishu)
   }
 
   private attach(ws: WebSocket, remoteAddress: string | undefined, origin: string | undefined, ifIdle: boolean): void {

@@ -94,6 +94,14 @@ describe('toolSummary', () => {
   })
 
 
+  it('labels screenshot, clipboard, upload, and Feishu calls in both locales', () => {
+    for (const name of ['browser_screenshot', 'browser_clipboard', 'browser_upload', 'browser_feishu']) {
+      for (const locale of ['en', 'zh'] as const) expect(toolSummary(name, {}, locale)).not.toBe(name)
+    }
+    expect(toolSummary('browser_screenshot', {}, 'en')).toBe('Capture screenshot')
+    expect(toolSummary('browser_upload', { index: 4 }, 'zh')).toBe('上传文件 #4')
+  })
+
   it('appends the inventory index when present', () => {
     expect(toolSummary('browser_click', '{"index":7}', 'zh')).toBe('点击元素 #7')
     expect(toolSummary('browser_snapshot', '{"delta":true}', 'zh')).toBe('读取页面')

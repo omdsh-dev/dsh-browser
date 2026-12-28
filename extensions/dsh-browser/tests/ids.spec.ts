@@ -29,6 +29,8 @@ describe('ElementIds', () => {
     expect(ids.indexOf(b)).toBe(2) // stable
     expect(ids.indexOf(c)).toBe(3) // fresh id, never reuses the freed one
     expect(ids.elementByIndex(1)).toBeUndefined()
+    expect(a.hasAttribute('data-dsh-el')).toBe(false)
+    expect(b.getAttribute('data-dsh-el')).toBe('2')
   })
 
   it('resolves elements by index', () => {
