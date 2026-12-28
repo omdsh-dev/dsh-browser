@@ -109,7 +109,7 @@ export interface Config {
   deferSessionCreate?: boolean
   /**
    * Serve discovery and extension WebSocket upgrades on loopback. Defaults
-   * to true; browser extensions require this endpoint on DSH 0.3.
+   * to true; browser extensions require this endpoint on DSH 0.3 and 0.4.
    */
   beacon?: boolean
   /** Candidate beacon ports, tried in order. Defaults to {@link BEACON_PORTS}. */
@@ -146,10 +146,10 @@ export async function apply(ctx: Context, resolved: ResolvedConfig): Promise<voi
   const gateway = ctx.get('typertGateway') as unknown as GatewayCandidate | undefined
   const connection = ctx.get('connection') as unknown as HostConnectionLike | undefined
   if (gateway === undefined || !hasRemoteWireStream(gateway)) {
-    throw new Error('bridge-browser: dsh 0.3.0-rc.1 is required (Gateway wireStream unavailable)')
+    throw new Error('bridge-browser: dsh 0.3.0-rc.1 or later is required (Gateway wireStream unavailable)')
   }
   if (connection === undefined || typeof connection.createPeer !== 'function') {
-    throw new Error('bridge-browser: dsh 0.3.0-rc.1 is required (connection.createPeer unavailable)')
+    throw new Error('bridge-browser: dsh 0.3.0-rc.1 or later is required (connection.createPeer unavailable)')
   }
   const tokenRes = await resolveToken(resolved.token)
   await mountBridge(ctx, resolved, tokenRes, createRemoteHostApi(gateway, connection))

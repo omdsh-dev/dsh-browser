@@ -25,15 +25,17 @@ describe('plugin manifest', () => {
     expect(dsh.bundle?.patch).toBe('./cordis.patch.yml')
     expect(dsh.client?.platform).toBe('web')
     expect(dsh.client?.inject).toEqual(expect.arrayContaining(['@deepseek-ai/dsh-client-ui-slots']))
-    expect(engines.dsh).toBe('^0.3.0-rc.1')
+    expect(engines.dsh).toBe('^0.3.0-rc.1 || ^0.4.0-rc.1')
     expect(engines.node).toBe('^24.22.3 || >=26.13.1')
   })
 
-  it('pins runtime peer dependencies', () => {
+  it('declares the supported range for runtime peer dependencies', () => {
     const peers = manifest.peerDependencies as Record<string, string>
     const dshPeers = Object.keys(peers).filter(name => name.startsWith('@deepseek-ai/dsh'))
     expect(dshPeers.length).toBeGreaterThan(0)
-    for (const name of dshPeers) expect(peers[name]).toBe('0.3.0-rc.1')
+    for (const name of dshPeers) expect(peers[name]).toBe(engines.dsh)
+    expect(peers['@deepseek-ai/cordis']).toBe('~4.2.0 || ~4.3.0')
+    expect(peers['@deepseek-ai/schemastery']).toBe('~3.20.0 || ~3.21.0')
   })
 
   it('publishes the resources the Plugins page reads', () => {

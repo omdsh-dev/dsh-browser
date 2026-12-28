@@ -17,7 +17,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 | `devToolsMaxChars` | `number` | 24000 | 单次开发者工具结果渲染字符上限，最小为 500。 |
 | `sessionWorkspacePath` | `string` | `~/.dsh/browser-sessions` | 扩展创建的会话所用的专用 Host Workspace。插件会在首次调用未显式指定工作区的 `session.create` 时创建并幂等注册该目录；会话的 cwd 随之变为此路径，因此 GUI 会显示 `browser-sessions` 工作区分组。设为 `""` 可让会话继续显示在“未分组”中。 |
 | `deferSessionCreate` | `boolean` | `true` | 会话只在第一条消息时才真正创建：`session.create` 先返回一个内存暂定 ID（不落库），历史读取为空，第一次 `session.prompt` 才创建真实会话（同一 ID、回放原始创建参数）。只打开面板不说话，会在会话库/GUI 里不留任何痕迹。 |
-| `beacon` | `boolean` | `true` | 在独立回环端口上提供服务发现和桥接 WebSocket。浏览器扩展连接 DSH 0.3 时需要开启；所有候选端口均无法绑定时，插件激活失败。 |
+| `beacon` | `boolean` | `true` | 在独立回环端口上提供服务发现和桥接 WebSocket。浏览器扩展连接 DSH 0.3 和 0.4 时需要开启；所有候选端口均无法绑定时，插件激活失败。 |
 | `beaconPorts` | `number[]` | `43189…43198` | 候选信标端口，按序尝试直到绑定成功；取第一个空闲端口，多个本地实例因此都能被发现。`beacon` 为 false 时忽略。 |
 
 工作区分组采用尽力而为方式。如果组合没有 workspace 域、目录创建失败，或 `workspace.create` 拒绝该路径，插件会记录一条警告，并在不注入工作区的情况下发送所有会话创建请求，因此浏览器聊天仍可使用。
@@ -32,7 +32,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 
 桥接插件和扩展共用一个 pnpm workspace。桥接源码直接导入 `@deepseek-ai/cordis` 和 `@deepseek-ai/schemastery`，DSH 依赖与工作区固定版本保持一致。根目录构建命令先构建桥接插件，再构建扩展。
 
-插件要求 DSH `^0.3.0-rc.1`、Cordis `~4.2.0` 和 Node.js `^24.22.3 || >=26.13.1`。安装前需要升级 DSH Desktop 或 CLI 宿主。`engines.dsh` 与 `dsh.manifestVersion: 1` 供 DSH 在激活前检查兼容性；插件页面从包内资源读取标题、简介和图标。
+插件要求 DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`、Cordis `~4.2.0 || ~4.3.0` 和 Node.js `^24.22.3 || >=26.13.1`。`engines.dsh` 与 `dsh.manifestVersion: 1` 供 DSH 在激活前检查兼容性；插件页面从包内资源读取标题、简介和图标。
 
 ## 面板驱动的 Host 方法
 
