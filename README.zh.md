@@ -55,7 +55,7 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 | 截取可视区域 | `browser_screenshot` | 以 PNG 或 JPEG 截取受控标签页的可视区域，不遮盖字段；除非启用了完全控制，否则需要审批 |
 | 点击 | `browser_click` | 按 ref、编号或选择器点击；`clicks` 可取 1–3（`clicks: 2` 为双击）；支持鼠标按键和修饰键 |
 | 文本 | `browser_type` | 向目标或当前焦点输入文本（React/Vue 受控组件兼容）；`replace` 清空重填，`submit` 随后按下 Enter，`mode: "insert"` 在光标处插入，开启开发者工具后可用 `mode: "keystrokes"` 逐键输入 |
-| 按键 | `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦；`action: down/up` 跨调用按住，`repeat` 重复 |
+| 按键 | `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦；`action: down/up` 跨调用按住，`repeat` 重复。合成的 Enter 只在页面没有取消该按键时提交输入框所在的表单 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
 | 剪贴板 | `browser_clipboard` | `write` 写入系统剪贴板（文本/HTML）；`paste` 以粘贴事件粘贴到页面，开启开发者工具后可用 `method: "system"` 发送真实快捷键 |
 | 文件 | `browser_upload` | 按绝对路径把本机文件附加到 `input[type=file]`（Chrome、Edge，需开启开发者工具） |
