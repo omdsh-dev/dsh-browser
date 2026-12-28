@@ -58,6 +58,13 @@ describe('BrowserUse loop', () => {
     expect(input.value).toBe('Ada')
   })
 
+  it('uses the same double-click approval and dispatch for counts and legacy gestures', () => {
+    for (const args of [{ clicks: 2 }, { action: 'dblclick' }, { doubleClick: true }]) {
+      expect(normalizeBrowserCall({ id: '2', name: 'browser_click', args: { ref: 'f3e2', ...args } }))
+        .toMatchObject({ name: 'browser_click', args: { action: 'dblclick', frame: 3, index: 2 } })
+    }
+  })
+
   it('maps aligned tool names onto the existing dispatch names', () => {
     const press = normalizeBrowserCall({ id: '1', name: 'browser_press_key', args: { key: 'Enter', ref: 'f2e9' } })
     expect(press).toMatchObject({ name: 'browser_press', args: { key: 'Enter', ref: 'f2e9', frame: 2, index: 9 } })

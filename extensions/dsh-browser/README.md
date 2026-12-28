@@ -10,10 +10,10 @@ Browser pages are rendered as structured text with a numbered interactive-elemen
 
 | Capability | Action | Notes |
 |---|---|---|
-| Read page | `browser_snapshot` | Title/URL/main text/numbered inventory with refs/form fields (sensitive values masked); `delta: true` returns only changes, `frame` reads one iframe, `query` locates any element and returns its ref and selector |
+| Read page | `browser_snapshot` | Title/URL/main text/numbered inventory with refs/form fields (sensitive values masked); `delta: true` returns only changes, `region` scopes content by CSS selector, `frame` reads one iframe, `query` locates any element and returns its ref and selector |
 | Capture viewport | `browser_screenshot` | Captures visible pixels without masking; requires screenshot approval unless unrestricted control is enabled |
-| Click | `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers |
-| Text | `browser_type` | Type text by ref; `replace` or `clear` clears first; `submit` presses Enter; `mode` chooses insertion or per-character keys |
+| Click | `browser_click` | Click by ref or CSS selector. Use `clicks: 2` for a double-click. Supports mouse buttons and modifiers |
+| Text | `browser_type` | Type at a ref or focus. Use `replace` to overwrite and `submit` to press Enter in the same call. `mode: "keystrokes"` requires developer tools. |
 | Keys | `browser_press` | Keys and chords, including held modifiers across calls; an optional ref focuses the target first |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard / files | `browser_clipboard` / `browser_upload` | Write or paste text and rich HTML; attach local files to a file input |

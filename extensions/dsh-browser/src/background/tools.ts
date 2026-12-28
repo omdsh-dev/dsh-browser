@@ -74,7 +74,6 @@ const ACTION_DELTA_TOOLS = new Set([
   'browser_clipboard',
   'browser_wait',
 ])
-const ACTION_DELTA_GUIDANCE = 'Continue from this state. Snapshot only if context is missing.'
 const NAVIGATION_CANDIDATE_TOOLS = new Set([
   'browser_click',
   'browser_navigate',
@@ -108,7 +107,7 @@ export const TAB_MANAGEMENT_TOOL_NAMES = new Set([
   'browser_follow_tab',
   'browser_close_tab',
 ])
-const NAVIGATION_SNAPSHOT_GUIDANCE = 'Navigation completed. Use this snapshot directly.'
+const NAVIGATION_SNAPSHOT_GUIDANCE = 'Navigation completed.'
 const pendingInjections = new Map<number, Promise<void>>()
 const snapshotDocumentsByTab = new Map<number, Map<number, string>>()
 
@@ -385,12 +384,11 @@ function answerNavigationPending(answer: ToolAnswer): boolean {
 
 /** Keep extension-authored action status outside the nonce-bound page-data boundary. */
 function wrapActionDelta(status: string, pageContent: string, frame: TabFrame, maxChars: number): string {
-  const prefix = `${status}\n${ACTION_DELTA_GUIDANCE}`
   const separator = '\n\n'
-  const boundaryBudget = maxChars - prefix.length - separator.length
-  if (boundaryBudget < 500) return prefix.slice(0, maxChars)
+  const boundaryBudget = maxChars - status.length - separator.length
+  if (boundaryBudget < 500) return status.slice(0, maxChars)
   const framedContent = frame.frameId === 0 ? pageContent : `${frameHeader(frame)}\n${pageContent}`
-  return `${prefix}${separator}${wrapUntrustedContent(framedContent, boundaryBudget)}`
+  return `${status}${separator}${wrapUntrustedContent(framedContent, boundaryBudget)}`
 }
 
 /** Per-tab held modifier state. */

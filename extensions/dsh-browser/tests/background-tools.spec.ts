@@ -464,7 +464,7 @@ describe('dispatchToolCall', () => {
     expect(answer.ok).toBe(true)
     const result = answer.result as { text: string; pageContent?: string }
     expect(result.text).toContain('Clicked [3].')
-    expect(result.text).toContain('Continue from this state')
+    expect(result.text).not.toContain('Continue from this state')
     expect(result.text).toContain('UNTRUSTED_PAGE_CONTENT')
     expect(result.text).toContain('Order complete')
     expect(result.text.length).toBeLessThanOrEqual(budget.maxChars)

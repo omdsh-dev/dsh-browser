@@ -29,19 +29,12 @@ export const BROWSER_CONTEXT_KIND = 'browser-context' as const
 /** Bound orphaned provisional sessions while retaining normal recent tabs. */
 const DEFAULT_MAX_PENDING = 32
 
-const FOLLOW_SNAPSHOT_PREAMBLE =
-  'User followed this tab. Reuse this browser_snapshot and its indices/refs unless context is missing.'
-
-const NAMED_SNAPSHOT_GUIDANCE =
-  'Reuse this browser_snapshot and its indices/refs unless context is missing.'
-
 /** Build one immutable context message from a captured browser snapshot. */
 export function createBrowserSnapshotMessage(snapshot: string, preamble?: string): UserMessage {
   const custom = preamble?.trim()
   const isNamed = custom !== undefined && custom !== ''
-  const text = isNamed
-    ? [custom, NAMED_SNAPSHOT_GUIDANCE, snapshot].join('\n\n')
-    : [FOLLOW_SNAPSHOT_PREAMBLE, snapshot].join('\n\n')
+  // The shared prompt already explains how to reuse snapshot refs.
+  const text = [isNamed ? custom : 'User followed this tab.', snapshot].join('\n\n')
   return createUserMessage({
     content: [{ type: 'text', text }],
     source: {

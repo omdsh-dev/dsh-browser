@@ -1,9 +1,8 @@
 /**
  * Normalize BrowserUse-aligned model calls onto the extension's internal names.
  *
- * The model sees `browser_press_key`, `browser_tabs`, refs, and Cursor-style
- * snapshot flags. Dispatch, approvals, and existing tests keep the internal
- * action names. Old names remain accepted so internal callers do not break.
+ * The bridge advertises one spelling per action. Older callers may still
+ * send aliases, which use the same approval and dispatch paths.
  *
  * @module
  */
@@ -48,7 +47,9 @@ export function normalizeBrowserCall(call: ToolCall): ToolCall | ToolAnswer {
       nextArgs.region = nextArgs.selector
     }
   }
-  if (name === 'browser_click' && nextArgs.doubleClick === true) nextArgs.action = 'dblclick'
+  // Show the same double-click gesture in approval prompts for both spellings.
+  if (name === 'browser_click' && (nextArgs.doubleClick === true
+    || (nextArgs.clicks === 2 && nextArgs.action === undefined))) nextArgs.action = 'dblclick'
   if (call.name === 'browser_fill') {
     nextArgs.clear = true
     nextArgs.replace = true

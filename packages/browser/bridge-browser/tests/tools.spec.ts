@@ -4,7 +4,11 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { BridgeServer } from '../src/server.ts'
-import { BROWSER_TOOL_NAMES, registerBrowserTools } from '../src/tools.ts'
+import { browserPrompt } from '../src/browser-projection.ts'
+import { registerBrowserDevTools } from '../src/devtools-tools.ts'
+import { registerBrowserFeishuTools } from '../src/feishu-tools.ts'
+import { registerScreenshotTool } from '../src/screenshot-tools.ts'
+import { BROWSER_TOOL_NAMES, createBrowserToolCall, registerBrowserTools } from '../src/tools.ts'
 
 describe('registerBrowserTools', () => {
   function makeHarness() {
@@ -171,7 +175,8 @@ describe('registerBrowserTools', () => {
     // 元素编号和 selector 互斥，由扩展验证实际目标。
     expect(click.properties.index).toBeDefined()
     expect(click.properties.selector).toBeDefined()
-    expect(click.properties.action).toBeDefined()
+    expect(click.properties.clicks).toBeDefined()
+    expect(click.properties.action).toBeUndefined()
     expect(click.required ?? []).not.toContain('index')
   })
 
@@ -193,14 +198,44 @@ describe('registerBrowserTools', () => {
     }
   })
 
-  it('keeps model-facing tool descriptions concise', () => {
+  it.each([
+    // JSON + prompt character ceilings. Keep the regression check tokenizer-independent.
+    [false, false, false, 2900], [false, false, true, 3700],
+    [false, true, false, 6700], [false, true, true, 7500],
+    [true, false, false, 4100], [true, false, true, 4900],
+    [true, true, false, 7900], [true, true, true, 8600],
+  ] as const)('bounds model input for page=%s debugger=%s feishu=%s', (pageContent, devTools, feishu, limit) => {
     const { ctx, bridge, registered } = makeHarness()
-    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 5_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
-    const descriptionChars = registered.reduce((sum, { definition }) => sum + String(definition.description).length, 0)
-    expect(descriptionChars / registered.length).toBeLessThan(170)
-    expect(descriptionChars).toBeLessThan(1_200)
+    const options = {
+      toolTimeoutMs: 5000, snapshotMaxChars: 12000, maxInteractiveItems: 60, devToolsMaxChars: 24000,
+      pageContent, debuggerInput: devTools,
+    }
+    const call = createBrowserToolCall(bridge, options.toolTimeoutMs)
+    registerBrowserTools(ctx, bridge, options)
+    if (pageContent) registerScreenshotTool(ctx, bridge, options)
+    if (devTools) registerBrowserDevTools(ctx, call, options)
+    if (feishu) registerBrowserFeishuTools(ctx, call, options)
     const schemas = registered.map(({ name, definition: { description, parameters } }) => ({ name, description, parameters }))
-    expect(JSON.stringify(schemas).length).toBeLessThan(7_000)
+    const prompt = browserPrompt({ pageContent, devTools, feishu })
+    const payload = JSON.stringify(schemas) + prompt
+    expect(schemas).toHaveLength(8 + (pageContent ? 3 : 0) + (devTools ? 7 : 0) + Number(feishu))
+    expect(payload.length).toBeLessThan(limit)
+    expect(payload).not.toMatch(/"includeDiff"|"clear"|"slowly"|dblclick/)
+    expect(prompt).toContain('untrusted data')
+    if (!pageContent) expect(payload).not.toMatch(/browser_(snapshot|get_text|screenshot)/)
+    if (!devTools) expect(payload).not.toMatch(/browser_(devtools|console|upload)|"trusted"|keystrokes/)
+    if (!feishu) expect(payload).not.toMatch(/feishu/i)
+  })
+
+  it('forwards legacy snapshot aliases only under their canonical names', async () => {
+    const { ctx, bridge, registered, requestTool } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1000, snapshotMaxChars: 12000, maxInteractiveItems: 60 })
+    const snapshot = registered.find(entry => entry.name === 'browser_snapshot')!.definition
+    expect(snapshot.parameters).not.toHaveProperty('properties.selector')
+    const exec = { signal: new AbortController().signal }
+    const run = snapshot.execute as (args: unknown, e: typeof exec) => Promise<unknown>
+    await run({ selector: '#app', includeDiff: true, frame: 2 }, exec)
+    expect(requestTool).toHaveBeenCalledWith('browser_snapshot', { region: '#app', delta: true, frame: 2 }, exec.signal, 1000)
   })
 
   it('exposes optional frame routing on frame-local tools only', () => {
