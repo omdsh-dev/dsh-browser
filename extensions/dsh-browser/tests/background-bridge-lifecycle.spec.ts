@@ -341,6 +341,46 @@ describe('background bridge lifecycle', () => {
     })
   })
 
+  it('applies the saved keep-browser-in-background setting to routed tool calls', async () => {
+    const chromeMock = mockChrome({
+      localGet: async () => ({
+        dshSettings: {
+          bridgeUrl: 'wss://bridge.example/ext/bridge',
+          unrestrictedBrowserAccess: true,
+          keepBrowserInBackground: true,
+        },
+      }),
+    })
+    const createTab = vi.fn(async () => { throw new Error('stop') })
+    const createWindow = vi.fn(async () => { throw new Error('stop') })
+    const updateTab = vi.fn(async () => ({}))
+    Object.assign(chrome.tabs, { create: createTab, update: updateTab })
+    Object.assign(chrome.windows, { create: createWindow, update: vi.fn(async () => ({})) })
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    await import('../src/background/index.ts')
+
+    chromeMock.onConnect.emit(panelPort().port)
+    await vi.waitFor(() => { expect(FakeWebSocket.instances).toHaveLength(1) })
+    const socket = FakeWebSocket.instances[0]!
+    socket.open()
+    await vi.waitFor(() => { expect(socket.sent).toContainEqual(expect.objectContaining({ t: 'hello' })) })
+    socket.receive({ t: 'hello.ok', caps: { textOnly: true, snapshotMaxChars: 32_000, maxInteractiveItems: 60 } })
+    const call = async (id: string, name: string, args: Record<string, unknown>): Promise<string> => {
+      socket.receive({ t: 'tool.call', id, name, args, expiresAt: Date.now() + 10_000 })
+      const result = (): unknown => socket.sent.find((frame) => (frame as { id?: string }).id === id)
+      await vi.waitFor(() => { expect(result()).toBeDefined() })
+      return JSON.stringify(result())
+    }
+
+    await call('open-tab', 'browser_open_tab', { url: 'https://example.com/next' })
+    expect(createTab).toHaveBeenCalledWith(expect.objectContaining({ active: false }))
+    await call('open-window', 'browser_open_window', { url: 'https://example.com/next' })
+    expect(createWindow).toHaveBeenCalledWith(expect.objectContaining({ focused: false }))
+    expect(await call('follow', 'browser_follow_tab', { tabId: 1, activate: true })).toContain('Keep browser in background is on')
+    expect(updateTab).not.toHaveBeenCalled()
+    expect(await call('shot', 'browser_screenshot', {})).toContain('Keep browser in background is on')
+  })
+
   it('advertises Feishu tools only after the Feishu switch turns on', async () => {
     const chromeMock = mockChrome({
       localGet: async () => ({

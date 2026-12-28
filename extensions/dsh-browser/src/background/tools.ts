@@ -149,6 +149,8 @@ export interface TabManagementContext {
    * Feishu tools is enabled.
    */
   allowFeishuTools?: boolean
+  /** Suppress focus changes requested by the model. */
+  keepBrowserInBackground?: boolean
   /** Controlled tab for the calling session, when one still exists. */
   controlledTabId?: number
   /** Rebind subsequent tools to one existing tab without activating it. */
@@ -1006,6 +1008,9 @@ function approvalDisplayUrl(value: string): string {
   }
 }
 
+const BACKGROUND_NOTE = 'Keep browser in background is on, so the browser was not brought to the front.'
+const BACKGROUND_SCREENSHOT_NOTE = 'Keep browser in background is on, so ask the user to bring this page to the front or turn that setting off, then retry.'
+
 function tabManagementApproval(call: ToolCall, tab?: chrome.tabs.Tab): ApprovalPrompt {
   const locale = getUiLocale()
   if (call.name === 'browser_list_tabs') {
@@ -1091,6 +1096,8 @@ async function dispatchTabManagementTool(
   }
   const before = await findTab(tabId)
   if (before === undefined) return unavailable(`Tab ${tabId} is no longer open. Retry browser_tabs action=list.`)
+  const suppressed = call.name === 'browser_follow_tab' && call.args.activate === true && context.keepBrowserInBackground === true
+  if (suppressed) call = { ...call, args: { ...call.args, activate: false } }
   const approval = tabManagementApproval(call, before)
   const rejected = await authorizeTabManagement(approval, context.unrestrictedAccess, authorize, call, signal)
   if (rejected !== undefined) return rejected
@@ -1125,7 +1132,9 @@ async function dispatchTabManagementTool(
       result: {
         text: activate
           ? `Tab ${tabId} is now the controlled and active tab. Call browser_snapshot before operating its page.`
-          : `Tab ${tabId} is now the controlled tab. Call browser_snapshot before operating its page.`,
+          : suppressed
+            ? `Tab ${tabId} is now the controlled tab. ${BACKGROUND_NOTE} Call browser_snapshot before operating its page.`
+            : `Tab ${tabId} is now the controlled tab. Call browser_snapshot before operating its page.`,
       },
     }
   }
@@ -1199,6 +1208,7 @@ async function dispatchScreenshot(
   call: ToolCall,
   signal?: AbortSignal,
   targetStillAllowed?: () => boolean,
+  keepBrowserInBackground = false,
 ): Promise<ToolAnswer> {
   if (isCancelled(call, signal)) return cancelled()
   if (targetStillAllowed?.() === false) return targetChanged()
@@ -1215,7 +1225,9 @@ async function dispatchScreenshot(
   if (isCancelled(call, signal)) return cancelled()
   if (targetStillAllowed?.() === false) return targetChanged()
   if (active !== true) {
-    return unavailable('The controlled tab is not the active tab of its window, so its viewport cannot be captured. Activate the tab first, then retry.')
+    return unavailable(keepBrowserInBackground
+      ? `The controlled tab is not the active tab of its window, so its viewport cannot be captured. ${BACKGROUND_SCREENSHOT_NOTE}`
+      : 'The controlled tab is not the active tab of its window, so its viewport cannot be captured. Activate the tab first, then retry.')
   }
   if (windowId === undefined) {
     return unavailable('The controlled tab has no window, so its viewport cannot be captured.')
@@ -1230,7 +1242,9 @@ async function dispatchScreenshot(
     try {
       const win = await windowsApi.get(windowId)
       if (win.focused === false) {
-        return unavailable('Window unfocused. Use browser_tabs action=follow with tabId and activate=true.')
+        return unavailable(keepBrowserInBackground
+          ? `Window unfocused. ${BACKGROUND_SCREENSHOT_NOTE}`
+          : 'Window unfocused. Use browser_tabs action=follow with tabId and activate=true.')
       }
     } catch {
       // A closed window is reported by the capture call itself.
@@ -1365,7 +1379,7 @@ export async function dispatchToolCall(
       ?? unavailable('The current page DOM is protected by the browser.')
   }
   if (call.name === 'browser_screenshot') {
-    return await dispatchScreenshot(tab, call, signal, targetStillAllowed)
+    return await dispatchScreenshot(tab, call, signal, targetStillAllowed, tabManagement.keepBrowserInBackground === true)
   }
   try {
     return await dispatchOnce(
@@ -1531,12 +1545,15 @@ export async function dispatchOpenTab(
   bindCreatedTab: (tab: chrome.tabs.Tab) => boolean,
   targetStillAllowed: (tabId: number) => boolean,
   commitAction?: () => void,
+  keepBrowserInBackground = false,
 ): Promise<ToolAnswer> {
   if (isCancelled(call, signal)) return cancelled()
   const parsed = parseHttpUrl(call.args.url)
   if (parsed === undefined) {
     return { ok: false, error: { code: 'action-failed', message: 'url must be a complete http or https URL.' } }
   }
+  const suppressed = keepBrowserInBackground && call.args.active !== false
+  if (suppressed) call = { ...call, args: { ...call.args, active: false } }
   const active = call.args.active !== false
 
   const approval = approvalPromptForCall(call, sharePageContent, [])
@@ -1603,7 +1620,7 @@ export async function dispatchOpenTab(
 
   const status = active
     ? `Opened a new tab at ${parsed.href}.`
-    : `Opened a new background tab at ${parsed.href}.`
+    : `Opened a new background tab at ${parsed.href}.${suppressed ? ` ${BACKGROUND_NOTE}` : ''}`
   if (!ready || sharePageContent === 'off' || isCancelled(call, signal)) {
     return {
       ok: true,
@@ -1651,12 +1668,15 @@ export async function dispatchOpenWindow(
   bindCreatedTab: (tab: chrome.tabs.Tab) => boolean,
   targetStillAllowed: (tabId: number) => boolean,
   commitAction?: () => void,
+  keepBrowserInBackground = false,
 ): Promise<ToolAnswer> {
   if (isCancelled(call, signal)) return cancelled()
   const parsed = parseHttpUrl(call.args.url)
   if (parsed === undefined) {
     return { ok: false, error: { code: 'action-failed', message: 'url must be a complete http or https URL.' } }
   }
+  const suppressed = keepBrowserInBackground && call.args.focused !== false
+  if (suppressed) call = { ...call, args: { ...call.args, focused: false } }
   const focused = call.args.focused !== false
 
   const approval = approvalPromptForCall(call, sharePageContent, [])
@@ -1728,7 +1748,7 @@ export async function dispatchOpenWindow(
 
   const status = focused
     ? `Opened a new window at ${parsed.href}.`
-    : `Opened a new background window at ${parsed.href}.`
+    : `Opened a new background window at ${parsed.href}.${suppressed ? ` ${BACKGROUND_NOTE}` : ''}`
   if (!ready || sharePageContent === 'off' || isCancelled(call, signal)) {
     return {
       ok: true,
