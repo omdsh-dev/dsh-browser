@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import type { ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
@@ -369,16 +370,15 @@ async function mountBridge(
         res.end(JSON.stringify({ connected: false, tabs: [] }))
         return
       }
-      const abort = new AbortController()
-      req.on('close', () => { abort.abort() })
-      void server.requestBrowserPages(abort.signal).then(
+      const signal = clientDisconnectSignal(res)
+      void server.requestBrowserPages(signal).then(
         (tabs) => {
-          if (res.writableEnded) return
+          if (res.writableEnded || signal.aborted) return
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
           res.end(JSON.stringify({ connected: true, tabs: Array.isArray(tabs) ? tabs : [] }))
         },
         () => {
-          if (res.writableEnded) return
+          if (res.writableEnded || signal.aborted) return
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
           res.end(JSON.stringify({ connected: server.hasConnection(), tabs: [] }))
         },
@@ -406,10 +406,9 @@ async function mountBridge(
         res.end(JSON.stringify({ ok: false, error: 'application/json is required' }))
         return
       }
-      const abort = new AbortController()
-      req.on('close', () => { abort.abort() })
+      const signal = clientDisconnectSignal(res)
       void readJsonBody(req).then(async (body) => {
-        if (res.writableEnded) return
+        if (res.writableEnded || signal.aborted) return
         const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
         const tabId = typeof body?.tabId === 'number' ? body.tabId : Number.NaN
         if (sessionId === '' || !Number.isSafeInteger(tabId) || tabId < 0) {
@@ -418,12 +417,12 @@ async function mountBridge(
           return
         }
         try {
-          await server.requestBrowserRead(sessionId, tabId, abort.signal)
-          if (res.writableEnded) return
+          await server.requestBrowserRead(sessionId, tabId, signal)
+          if (res.writableEnded || signal.aborted) return
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
           res.end(JSON.stringify({ ok: true }))
         } catch (error: unknown) {
-          if (res.writableEnded) return
+          if (res.writableEnded || signal.aborted) return
           res.writeHead(409, { 'content-type': 'application/json', 'cache-control': 'no-store' })
           res.end(JSON.stringify({
             ok: false,
@@ -431,7 +430,7 @@ async function mountBridge(
           }))
         }
       }, () => {
-        if (res.writableEnded) return
+        if (res.writableEnded || signal.aborted) return
         res.writeHead(400)
         res.end()
       })
@@ -480,6 +479,15 @@ async function mountDiscoveryBeacon(
     return () => bound.close()
   }, 'bridge-browser: discovery beacon')
   return beacon
+}
+
+// IncomingMessage also closes on normal body completion, before the extension replies.
+function clientDisconnectSignal(res: ServerResponse): AbortSignal {
+  const controller = new AbortController()
+  res.once('close', () => {
+    if (!res.writableFinished) controller.abort()
+  })
+  return controller.signal
 }
 
 /** Reject non-loopback or cross-origin browser requests to local composer routes. */
