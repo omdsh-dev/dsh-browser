@@ -10,7 +10,7 @@
  */
 
 import type { InputSetupRequest, InputSetupResult } from '../shared/input-setup.ts'
-import { ActionError, resolveActionTarget } from './actions.ts'
+import { ActionError, rejectFileInput, resolveActionTarget } from './actions.ts'
 import type { ElementIds } from './ids.ts'
 
 /** Attribute used to hand one file input to the debugger without ambiguity. */
@@ -18,7 +18,7 @@ const UPLOAD_ATTRIBUTE = 'data-dsh-upload'
 
 /** Focus one element and optionally select everything it contains. */
 function prepare(
-  args: { index?: number; ref?: string; selector?: string; select?: 'none' | 'contents' | 'end' },
+  args: { index?: number; ref?: string; selector?: string; select?: 'none' | 'contents' | 'end'; typing?: boolean },
   ids: ElementIds,
 ): { focused: boolean; selected: boolean } {
   const focusedOnly = args.index === undefined && args.ref === undefined && args.selector === undefined
@@ -26,6 +26,7 @@ function prepare(
   if (!(element instanceof Element)) {
     throw new ActionError('action-failed', 'No element has focus; click the target first or pass index or selector.')
   }
+  if (args.typing === true) rejectFileInput(element, args)
   if (element instanceof HTMLElement) element.focus()
   let selected = false
   const selectAll = args.select === 'contents'

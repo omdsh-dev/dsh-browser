@@ -86,7 +86,7 @@ dsh 插件管理器中本插件的页面提供**检查更新**按钮，用于将
 |---|---|
 | `browser_snapshot` | 结构化文本快照（标题/URL/正文/清单/表单）。每个控件都有稳定的 ref。`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位元素并给出 ref 和选择器。 |
 | `browser_click` | 按 ref、编号或 CSS 选择器点击。`clicks` 可取 1–3，用 `clicks: 2` 双击。支持鼠标按键和修饰键。 |
-| `browser_type` | 向目标或当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。 |
+| `browser_type` | 向目标或当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。file input 会被拒绝，请改用 `browser_upload`。 |
 | `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦，`action: down/up` 跨调用按住，`repeat` 重复。 |
 | `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；按绝对路径把本机文件附加到 file input。系统粘贴（`method: "system"`）和上传需要在 Chrome 或 Edge 上开启开发者工具。 |
 | `browser_scroll` | 滚动页面或 `frame` 指定的 iframe。 |

@@ -677,6 +677,7 @@ async function prepareInputTarget(
   frame: TabFrame,
   args: Record<string, unknown>,
   select: 'none' | 'contents' | 'end',
+  typing = false,
 ): Promise<void> {
   if (args.index === undefined && args.ref === undefined && typeof args.selector !== 'string') return
   await sendInputSetup(tabId, frame, {
@@ -685,6 +686,7 @@ async function prepareInputTarget(
     ...(typeof args.ref === 'string' ? { ref: args.ref } : {}),
     ...(typeof args.selector === 'string' ? { selector: args.selector } : {}),
     select,
+    ...(typing ? { typing } : {}),
   })
 }
 
@@ -751,7 +753,7 @@ async function trustedType(
   const mode = args.mode === 'keystrokes' ? 'keystrokes' : 'insert'
   const input = requireInput(runtime)
   const selection = replace ? 'contents' : args.mode === 'insert' || args.mode === 'keystrokes' ? 'none' : 'end'
-  await prepareInputTarget(tabId, frame, args, selection)
+  await prepareInputTarget(tabId, frame, args, selection, true)
   await input.run(tabId, async (client) => {
     await withFocusEmulation(client, async () => {
       if (text === '') {

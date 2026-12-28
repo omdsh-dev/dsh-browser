@@ -13,7 +13,7 @@ Browser pages are rendered as structured text with a numbered interactive-elemen
 | Read page | `browser_snapshot` | Title/URL/main text/numbered inventory with refs/form fields (sensitive values masked); `delta: true` returns only changes, `region` scopes content by CSS selector, `frame` reads one iframe, `query` locates any element and returns its ref and selector |
 | Capture viewport | `browser_screenshot` | Captures visible pixels without masking; requires screenshot approval unless unrestricted control is enabled |
 | Click | `browser_click` | Click by ref, number, or CSS selector. `clicks` accepts 1–3; use `clicks: 2` for a double-click. Supports mouse buttons and modifiers |
-| Text | `browser_type` | Type at a target or focus. Use `replace` to overwrite and `submit` to press Enter in the same call. `mode: "insert"` inserts at the caret. `mode: "keystrokes"` requires developer tools. |
+| Text | `browser_type` | Type at a target or focus. Use `replace` to overwrite and `submit` to press Enter in the same call. `mode: "insert"` inserts at the caret. `mode: "keystrokes"` requires developer tools. File inputs are rejected; use `browser_upload` for them. |
 | Keys | `browser_press` | Keys and chords, including held modifiers across calls; an optional target is focused first |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard / files | `browser_clipboard` / `browser_upload` | Write or paste text and rich HTML; attach local files by absolute path to a file input. System paste and upload require developer tools on Chrome or Edge |

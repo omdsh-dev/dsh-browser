@@ -554,6 +554,22 @@ function typeIntoContentEditable(el: HTMLElement, text: string, replace: boolean
   host.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+/**
+ * Refuse to type into a file input, which only accepts files.
+ * @param el - the typing target.
+ * @param args - the arguments that addressed the target.
+ */
+export function rejectFileInput(el: Element, args: Record<string, unknown>): void {
+  if (el instanceof HTMLInputElement && el.type === 'file') {
+    const focusedOnly = args.index === undefined && args.ref === undefined && args.selector === undefined
+    const label = focusedOnly ? 'the focused element' : targetLabel(args, el)
+    throw new ActionError(
+      'action-failed',
+      `Element ${label} is a file input and does not accept typed text. Use browser_upload to attach files.`,
+    )
+  }
+}
+
 async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
   const text = typeof args.text === 'string' ? args.text : ''
   if (text === '' && args.clear !== true && args.replace !== true) {
@@ -579,6 +595,7 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
     if (cell === null) throw new ActionError('action-failed', `Element ${label} is not a Feishu table cell.`)
     await writeFeishuCell(cell, text, replace)
   } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    rejectFileInput(el, args)
     if (mode === 'insert' && !replace) {
       const start = el.selectionStart
       const end = el.selectionEnd

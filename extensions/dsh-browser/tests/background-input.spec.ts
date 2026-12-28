@@ -176,7 +176,7 @@ describe('trusted routing', () => {
   it('prepares a target and inserts text for trusted typing', async () => {
     const h = stubChrome()
     await run({ id: '1', name: 'browser_type', args: { text: 'hello', selector: '#target', mode: 'insert' } }, h, fakeRuntime(h))
-    expect(h.setups[0]!.request).toMatchObject({ op: 'prepare', selector: '#target', select: 'none' })
+    expect(h.setups[0]!.request).toMatchObject({ op: 'prepare', selector: '#target', select: 'none', typing: true })
     expect(h.runs[0]!.methods.filter(([method]) => method === 'Input.insertText')).toHaveLength(1)
   })
 
