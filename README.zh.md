@@ -61,6 +61,7 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 | 文件 | `browser_upload` | 按绝对路径把本机文件附加到 `input[type=file]`（Chrome、Edge，需开启开发者工具） |
 | 页面导航 | `browser_navigate` | 受控标签页内导航。`action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload` |
 | 管理标签页 | `browser_tabs` | `action=list` 列出可访问标签页的稳定 ID、标题、URL、窗口/顺序以及活动/受控状态。`open` 用 HTTP(S) `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭 |
+| 新窗口 | `browser_open_window` | 在新浏览器窗口打开 HTTP(S) 地址并跟随。`focused: false` 时不抢焦点 |
 | 读取区域 | `browser_get_text` | 懒加载内容 / 局部文本，可用 `selector` 或 `frame` 限定范围 |
 | 等待稳定 | `browser_wait` | 页面加载与渲染稳定检测，可用 `ms` 追加等待时间 |
 | 飞书文档 | `browser_feishu` | 需开启**允许飞书工具**。按 Markdown 读写文档，并编辑表格 |

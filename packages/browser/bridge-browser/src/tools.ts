@@ -96,6 +96,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_scroll',
   'browser_navigate',
   'browser_tabs',
+  'browser_open_window',
   'browser_get_text',
   'browser_wait',
   'browser_clipboard',
@@ -355,6 +356,24 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     },
   })
 
+  const openWindow = (): ToolDefinition => defineTool({
+    name: 'browser_open_window',
+    description: 'Open and control HTTP(S) url in a new window. Prefer browser_tabs for a tab.',
+    parameters: {
+      url: { type: 'string', required: true },
+      focused: { type: 'boolean', description: 'Default true.' },
+    },
+    timeoutMs: options.toolTimeoutMs,
+    output: TEXT_OUTPUT,
+    execute: (args, exec) => {
+      const a = args as { url: string; focused?: boolean }
+      return call(exec, 'browser_open_window', {
+        url: requireUrl(a.url),
+        ...a.focused !== undefined ? { focused: a.focused } : {},
+      })
+    },
+  })
+
   const getText = (): ToolDefinition => defineTool({
     name: 'browser_get_text',
     description: 'Extract page or element text.',
@@ -399,6 +418,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     scroll(),
     navigate(),
     tabs(),
+    openWindow(),
     ...read ? [getText()] : [],
     wait(),
     clipboard(),

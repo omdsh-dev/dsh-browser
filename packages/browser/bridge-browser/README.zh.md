@@ -90,6 +90,7 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 | `browser_screenshot` | 以 PNG 或 JPEG 截取当前可见区域，画面中的字段不会被遮盖。除非启用了完全控制，否则需要审批。 |
 | `browser_navigate` | `action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload`。 |
 | `browser_tabs` | `action=list` 列出标签页。`open` 用 `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭。 |
+| `browser_open_window` | 在新浏览器窗口打开 HTTP(S) 地址并跟随。`focused:false` 时不抢焦点。 |
 | `browser_get_text` / `browser_wait` | 读取页面文本，可用 `selector` 或 `frame` 限定范围 / 等待页面稳定，可用 `ms` 追加等待时间。 |
 
 点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。开启开发者工具后，Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传；`browser_type` 和 `browser_press` 的 `trusted` 参数可强制使用原生或合成输入。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
