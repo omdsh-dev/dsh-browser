@@ -67,6 +67,41 @@ describe('isSensitiveField', () => {
     expect(isSensitiveField(input)).toBe(false)
   })
 
+  it.each([
+    'otp', 'otp_code', 'otpCode', 'otpcode', 'OTPInput', 'user-otp2', 'totp', 'token', 'accessToken', 'accesstoken',
+    'refresh_token', 'APIToken', 'api_key', 'apiKey', 'apikey', 'access-key', 'accessKey',
+    'bearer', 'auth_code', 'authCode',
+  ])('flags the credential field %s', (id) => {
+    const input = document.createElement('input')
+    input.id = id
+    expect(isSensitiveField(input)).toBe(true)
+  })
+
+  it('flags credential names in name and aria-label', () => {
+    const input = document.createElement('input')
+    input.name = 'csrf_token'
+    expect(isSensitiveField(input)).toBe(true)
+    const textarea = document.createElement('textarea')
+    textarea.setAttribute('aria-label', 'API key')
+    expect(isSensitiveField(textarea)).toBe(true)
+  })
+
+  it.each(['footprint', 'hotpot', 'tokenizer', 'tokenization', 'maxTokens', 'access', 'author', 'code'])(
+    'leaves the unrelated field %s alone', (id) => {
+      const input = document.createElement('input')
+      input.id = id
+      expect(isSensitiveField(input)).toBe(false)
+    })
+
+  it('flags one-time-code autocomplete fields', () => {
+    for (const value of ['one-time-code', 'section-login One-Time-Code']) {
+      const input = document.createElement('input')
+      input.id = 'field1'
+      input.setAttribute('autocomplete', value)
+      expect(isSensitiveField(input), value).toBe(true)
+    }
+  })
+
   it('leaves ordinary fields alone', () => {
     const input = document.createElement('input')
     input.id = 'email'

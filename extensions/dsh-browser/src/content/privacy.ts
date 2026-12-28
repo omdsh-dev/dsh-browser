@@ -19,10 +19,27 @@ const SENSITIVE_PATTERNS = [
   /cvc/i,
   /secret/i,
   /pwd/i,
+  /api[\s_.-]?key/i,
+  /access[\s_.-]?key/i,
+  /bearer/i,
+  /auth[\s_.-]?code/i,
 ]
 
+/** Short credential names that only count as whole words, so `footprint` and `tokenizer` stay visible. */
+const SENSITIVE_WORD = /^(?:(?:t|h|sms|email|user|login|mfa)?otp(?:code|input|field|value)?|(?:access|refresh|auth|api|csrf|xsrf|session|id|user|login|reset|oauth|jwt|verification)?token(?:input|field|value)?)$/
+
+/** Split an identifier into lowercase words across separators, digits, and camelCase. */
+function identifierWords(value: string): string[] {
+  return value
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+}
+
 /**
- * Whether an `autocomplete` attribute marks the field as payment-related.
+ * Whether an `autocomplete` attribute marks the field as payment-related or a one-time code.
  *
  * The HTML attribute is a case-insensitive space-separated token list, so
  * real checkout markup like `section-checkout billing cc-number` must be
@@ -30,18 +47,19 @@ const SENSITIVE_PATTERNS = [
  * silently misses every multi-token value.
  *
  * @param autocomplete - raw `autocomplete` attribute value.
- * @returns true when any token is `credit-card` or a `cc-*` detail token.
+ * @returns true when any token is `credit-card`, `one-time-code`, or a `cc-*` detail token.
  */
-function hasPaymentAutocompleteToken(autocomplete: string): boolean {
+function hasSensitiveAutocompleteToken(autocomplete: string): boolean {
   const tokens = autocomplete.trim().toLowerCase().split(/\s+/)
-  return tokens.includes('credit-card') || tokens.some((token) => token.startsWith('cc-'))
+  return tokens.includes('credit-card') || tokens.includes('one-time-code')
+    || tokens.some((token) => token.startsWith('cc-'))
 }
 
 /**
  * Whether a form field must never be echoed back to the model.
  * @param el - the form element (input/select/textarea).
- * @returns true for password inputs, credit-card autocomplete fields, and
- *   fields whose id/name/aria-label matches a sensitive fragment.
+ * @returns true for password inputs, credit-card and one-time-code autocomplete
+ *   fields, and fields whose id/name/aria-label names a credential.
  */
 export function isSensitiveField(el: Element): boolean {
   if (el instanceof HTMLInputElement) {
@@ -50,13 +68,14 @@ export function isSensitiveField(el: Element): boolean {
     // `autocomplete` getter is limited to known values and returns '' for
     // token lists it cannot parse ('cc-number foo', 'bogus cc-number'), so
     // the IDL would silently drop markup the mask must see.
-    if (hasPaymentAutocompleteToken(el.getAttribute('autocomplete') ?? '')) return true
+    if (hasSensitiveAutocompleteToken(el.getAttribute('autocomplete') ?? '')) return true
   }
   const name = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
     ? el.name
     : ''
   const haystack = [el.id, name, el.getAttribute('aria-label')].filter(Boolean).join(' ')
   return SENSITIVE_PATTERNS.some((pattern) => pattern.test(haystack))
+    || identifierWords(haystack).some((word) => SENSITIVE_WORD.test(word))
 }
 
 /**

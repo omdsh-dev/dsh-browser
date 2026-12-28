@@ -197,6 +197,6 @@ The project website is a dependency-free static site in `site/` (English at `/`,
 
 - Page text read by the assistant and attachments you send are passed to the selected model.
 - Page content sharing offers **Share automatically** (default), **Ask every time**, and **Off**.
-- Text snapshots mask password and payment-card values. Screenshots capture visible pixels without masking.
+- Text snapshots mask passwords, payment-card values, one-time codes, tokens, and API keys. Screenshots capture visible pixels without masking.
 - Page operations require approval by default. You can trust individual sites or enable **Allow unrestricted browser control**. Developer tools require separate authorization.
 - When you switch tabs, the assistant asks which page to continue working on. Turning off **Ask when switching tabs** keeps it on its original page.
