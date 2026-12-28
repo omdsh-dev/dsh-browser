@@ -115,6 +115,8 @@ export interface PanelCopy {
     autoResumeSessionHelp: string
     askOnTabSwitch: string
     askOnTabSwitchHelp: string
+    keepBrowserInBackground: string
+    keepBrowserInBackgroundHelp: string
     trustedOrigins: string
     trustedOriginsHelp: string
     trustedOriginInput: string
@@ -444,6 +446,8 @@ const EN: PanelCopy = {
     autoResumeSessionHelp: 'Reopen the conversation associated with this tab and page path; other pages start a new conversation',
     askOnTabSwitch: 'Ask when switching tabs',
     askOnTabSwitchHelp: 'Ask whether the assistant should follow you to the new tab. When off, it always stays on its original page.',
+    keepBrowserInBackground: 'Keep browser in background',
+    keepBrowserInBackgroundHelp: 'The assistant opens and follows tabs and windows without bringing them to the front. Screenshots still need a visible, focused page.',
     trustedOrigins: 'Always-allowed domains',
     trustedOriginsHelp: 'The approval dialog can trust a domain for the current side-panel session only. Domains added here permanently skip action confirmation when every known origin is trusted. Wildcards include the base domain and subdomains, and stay scoped to their scheme and port; `*.example.com` defaults to HTTPS.',
     trustedOriginInput: 'Domain to always trust (e.g. https://example.com or https://*.example.com)',
@@ -775,6 +779,8 @@ const ZH: PanelCopy = {
     autoResumeSessionHelp: '重新打开当前标签页此页面的会话；其他页面会新建会话',
     askOnTabSwitch: '切换标签页时询问',
     askOnTabSwitchHelp: '切换到其他标签页时，询问助手是否跟随。关闭后助手始终留在原页面。',
+    keepBrowserInBackground: '后台操作浏览器',
+    keepBrowserInBackgroundHelp: '助手打开或跟随标签页和窗口时，不会把它们切到前台。截图仍需要页面可见且窗口处于焦点。',
     trustedOrigins: '永久免确认域名',
     trustedOriginsHelp: '审批框可只信任本次侧栏会话。这里添加的域名仅在所有已知来源均受信任时免除操作确认。通配符包含主域及其子域，并严格区分协议和端口；`*.example.com` 默认使用 HTTPS。',
     trustedOriginInput: '要永久信任的域名（如 https://example.com 或 https://*.example.com）',

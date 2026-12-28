@@ -128,6 +128,8 @@ export interface Settings {
   autoResumeSession: boolean
   /** Ask which page the assistant should use when the user switches tabs. */
   askOnTabSwitch: boolean
+  /** Keep model-requested tab and window changes from taking focus. Off by default. */
+  keepBrowserInBackground: boolean
 }
 
 const SETTINGS_DEFAULTS: Settings = {
@@ -143,6 +145,7 @@ const SETTINGS_DEFAULTS: Settings = {
   approvalNotifications: true,
   autoResumeSession: true,
   askOnTabSwitch: true,
+  keepBrowserInBackground: false,
 }
 
 /**
@@ -600,6 +603,7 @@ function normalizeSettings(candidate: Settings): Settings {
     approvalNotifications: candidate.approvalNotifications !== false,
     autoResumeSession: candidate.autoResumeSession !== false,
     askOnTabSwitch: candidate.askOnTabSwitch !== false,
+    keepBrowserInBackground: candidate.keepBrowserInBackground === true,
   }
 }
 
@@ -1609,6 +1613,7 @@ function routeToolCall(call: ToolCall): void {
     ? undefined
     : { maxItems: caps.maxInteractiveItems, maxChars: caps.snapshotMaxChars }
   const sharePageContent = unrestrictedAccess ? 'auto' : pageSharingEnabled ? settings.sharePageContent : 'off'
+  const keepBrowserInBackground = settings.keepBrowserInBackground
   const managementDispatch = async (): Promise<ToolAnswer> => {
     await affinityReady
     const affinity = tabAffinity.snapshot()
@@ -1637,6 +1642,7 @@ function routeToolCall(call: ToolCall): void {
         commitAction,
         rollbackActionCommit,
         allowFeishuTools: settings.allowFeishuTools,
+        keepBrowserInBackground,
       },
     )
   }
@@ -1659,9 +1665,10 @@ function routeToolCall(call: ToolCall): void {
           budget,
           (prompt) => authorizeToolCall(prompt, controller.signal, target.windowId, call.sessionId, unrestrictedAccess),
           controller.signal,
-          (tab) => bindOpenedTab(tab, call.sessionId, { active: call.args.active !== false }),
+          (tab) => bindOpenedTab(tab, call.sessionId, { active: call.args.active !== false && !keepBrowserInBackground }),
           (tabId) => tabAffinity.allowsTarget(tabId, call.sessionId),
           commitAction,
+          keepBrowserInBackground,
         ))
     : call.name === 'browser_open_window'
     ? resolveOpenTabWindow(call.sessionId).then((target) => 'ok' in target
@@ -1672,9 +1679,10 @@ function routeToolCall(call: ToolCall): void {
           budget,
           (prompt) => authorizeToolCall(prompt, controller.signal, target.windowId, call.sessionId, unrestrictedAccess),
           controller.signal,
-          (tab) => bindOpenedTab(tab, call.sessionId, { active: call.args.focused !== false }),
+          (tab) => bindOpenedTab(tab, call.sessionId, { active: call.args.focused !== false && !keepBrowserInBackground }),
           (tabId) => tabAffinity.allowsTarget(tabId, call.sessionId),
           commitAction,
+          keepBrowserInBackground,
         ))
     : resolveToolTab(call.sessionId).then((target) => 'ok' in target
       ? target
@@ -1686,7 +1694,7 @@ function routeToolCall(call: ToolCall): void {
           controller.signal,
           target,
           () => target.id !== undefined && tabAffinity.allowsTarget(target.id, call.sessionId),
-          { unrestrictedAccess, input: inputRuntime, commitAction, rollbackActionCommit, allowFeishuTools: settings.allowFeishuTools },
+          { unrestrictedAccess, input: inputRuntime, commitAction, rollbackActionCommit, allowFeishuTools: settings.allowFeishuTools, keepBrowserInBackground },
         ))
   ).then(
     async (answer) => {

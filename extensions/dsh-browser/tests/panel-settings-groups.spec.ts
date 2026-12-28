@@ -117,4 +117,20 @@ describe('settings groups', () => {
     expect(connection.open).toBe(true)
     expect(connection.querySelector('input')).not.toBeNull()
   })
+
+  it('leaves keep browser in background off until the user enables and saves it', async () => {
+    await act(async () => { root.render(createElement(App)) })
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.settings-trigger')!.click()
+    })
+    const toggle = [...document.querySelectorAll<HTMLLabelElement>('label.setting-toggle')]
+      .find((label) => label.querySelector('strong')?.textContent === copy.settings.keepBrowserInBackground)!
+      .querySelector<HTMLInputElement>('input')!
+    expect(toggle.checked).toBe(false)
+    await act(async () => { toggle.click() })
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.settings-actions .primary')!.click()
+    })
+    expect(panelApi.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ keepBrowserInBackground: true }))
+  })
 })

@@ -61,7 +61,7 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 | Files | `browser_upload` | Attach local files by absolute path to an `input[type=file]` (Chrome and Edge, with developer tools enabled) |
 | Navigate | `browser_navigate` | Navigation inside the controlled tab. `action` is `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload` |
 | Manage tabs | `browser_tabs` | `action=list` returns accessible tabs with stable IDs, titles, URLs, window/index metadata, and active/controlled state. `open` opens an HTTP(S) `url` in a new tab and controls it. `follow` and `close` take a listed `tabId`. `activate` defaults to true for `open` and false for `follow` |
-| New window | `browser_open_window` | Open an HTTP(S) URL in a new browser window and follow it. `focused: false` opens without stealing focus |
+| New window | `browser_open_window` | Open an HTTP(S) URL in a new browser window and follow it. `focused: false` opens without stealing focus. Enable **Keep browser in background** in the extension settings to keep every model-opened tab or window and every followed tab in the background |
 | Read region | `browser_get_text` | Lazy-loaded or partial page text, optionally scoped by `selector` or `frame` |
 | Wait for stability | `browser_wait` | Page-load and render-settle detection, with an optional extra delay in `ms` |
 | Feishu documents | `browser_feishu` | Opt-in through **Allow Feishu tools**. Reads and writes document Markdown and edits tables |

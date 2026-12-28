@@ -1050,6 +1050,7 @@ export function App(): React.JSX.Element {
         approvalNotifications: raw?.approvalNotifications ?? true,
         autoResumeSession: raw?.autoResumeSession ?? true,
         askOnTabSwitch: raw?.askOnTabSwitch ?? true,
+        keepBrowserInBackground: raw?.keepBrowserInBackground === true,
       })
     })
   }, [])
@@ -2888,6 +2889,21 @@ export function App(): React.JSX.Element {
               onChange={(event) => setSettings((current) => current === null
                 ? current
                 : { ...current, askOnTabSwitch: event.target.checked })}
+            />
+            <span className="setting-toggle-control" aria-hidden="true"><span /></span>
+          </label>
+          <label className="setting-toggle">
+            <span className="setting-toggle-copy">
+              <strong>{copy.settings.keepBrowserInBackground}</strong>
+              <small>{copy.settings.keepBrowserInBackgroundHelp}</small>
+            </span>
+            <input
+              className="setting-toggle-input"
+              type="checkbox"
+              checked={settings?.keepBrowserInBackground ?? false}
+              onChange={(event) => setSettings((current) => current === null
+                ? current
+                : { ...current, keepBrowserInBackground: event.target.checked })}
             />
             <span className="setting-toggle-control" aria-hidden="true"><span /></span>
           </label>
