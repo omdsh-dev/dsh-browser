@@ -26,6 +26,8 @@ Workspace grouping is best-effort. If the composition has no workspace domain, d
 
 See the root README for [installation, updates, startup, and uninstall](../../../README.md#detailed-installation-and-usage).
 
+The plugin's page in the dsh plugin manager has a **Check for updates** button. It compares the commit recorded by the managed installer with the upstream branch on GitHub. Source checkout installs are not checked.
+
 ## Development
 
 The package declares `dsh.bundle.patch` as `./cordis.patch.yml`. The installer registers the local package in the `web` profile, which loads that patch.
@@ -81,6 +83,7 @@ permission switch and answers `provisional-session` for everything else.
 - Gateway methods the `/api` carrier pins to loopback (`settings.*`, `credentials.*`, `host.pickDirectory`, `host.openPath`) are refused for non-loopback remotes **even with a valid token** — defense in depth for `--host 0.0.0.0` deployments.
 - One active connection at a time. An authenticated `/ext/bridge` connection replaces the previous owner with close code `4000`. `/ext/bridge/idle` atomically accepts an authenticated connection only when the bridge is idle; an occupied bridge closes the applicant with `4003` and preserves its current owner.
 - The discovery beacon (`/ext/bridge-config` on a fixed loopback port) names the bridge URL, host pid, start time, and `idleClaim: true` capability. It binds `127.0.0.1`, sends no CORS headers, and checks the `Host` header on HTTP requests and WebSocket upgrades, rejecting foreign names and incorrect ports to prevent DNS rebinding. Responses never contain the bearer token. The beacon is skipped when the host binds a non-loopback interface.
+- `/ext/bridge-update-check` accepts only same-origin loopback `GET` requests and sends no CORS headers. It contacts GitHub only when the user asks for an update check.
 - The bridge is a confused-deputy boundary, not a general auth layer: never expose `dsh web --host 0.0.0.0` on untrusted networks.
 - Extracted page text is marked as untrusted model input. Page reads honor the extension's ask/auto/off policy, while state-changing tools require an origin-scoped side-panel decision. A request made while the panel is closed waits up to 60 seconds and fails closed if nobody approves it. Same-origin repetition can be trusted for the current panel session; permanent trust remains an explicit setting.
 

@@ -15,7 +15,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
@@ -44,6 +44,7 @@ let root: string | undefined
 let context: Context | undefined
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await context?.fiber.dispose()
   context = undefined
   if (root !== undefined) await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
@@ -258,6 +259,19 @@ async function connectReady(port: number): Promise<Awaited<ReturnType<typeof con
 }
 
 describe('real Loader composition', () => {
+  it('serves the update check only to same-origin loopback GET requests', async () => {
+    const { ctx } = await loadComposition()
+    vi.stubEnv('DSH_HOME', root!)
+    const web = ctx.get('webServer') as typeof WebServer.prototype
+    const url = `http://127.0.0.1:${web.port}/ext/bridge-update-check`
+    const response = await fetch(url)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
+    expect(await response.json()).toEqual({ status: 'unavailable', reason: 'no-install-info' })
+    expect((await fetch(url, { headers: { origin: 'https://example.com' } })).status).toBe(403)
+    expect((await fetch(url, { method: 'POST' })).status).toBe(405)
+  })
+
   it('keeps a composer page read alive after the POST body ends', async () => {
     const { ctx, port } = await loadComposition()
     const web = ctx.get('webServer') as typeof WebServer.prototype
