@@ -165,6 +165,22 @@ async function start(reopen) {
   assert.equal(beacon.wsUrl, config.wsUrl, 'beacon advertises the only real bridge URL')
   assert.ok(Number.isInteger(beacon.pid) && beacon.pid > 0, 'beacon reports the host process id')
   assert.equal(typeof beacon.startedAt, 'string')
+  assert.ok(!('token' in config) && !('token' in beacon))
+  const tokenUrl = base + '/ext/bridge-token'
+  const login = hostLog.match(/dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=[^\s]+)/)?.[1]
+  const headers = { origin: base, 'x-dsh-bridge': 'settings' }
+  if (login) {
+    const denied = await fetch(tokenUrl, { method: 'POST', headers })
+    assert.equal(denied.status, 401)
+    const session = await fetch(login, { redirect: 'manual' })
+    headers.cookie = session.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+  }
+  const credentials = await fetch(tokenUrl, { method: 'POST', headers })
+  assert.equal(credentials.status, 200)
+  assert.equal(credentials.headers.get('cache-control'), 'no-store')
+  assert.ok((await credentials.json()).token === token)
+  assert.equal((await fetch(tokenUrl, { method: 'POST', headers: { origin: base, cookie: headers.cookie ?? '' } })).status, 403)
+  assert.equal((await fetch(tokenUrl, { method: 'POST', headers: { ...headers, origin: 'https://example.com' } })).status, 403)
   // Firefox-style origin requires a valid token even on loopback.
   socket = new WebSocket(config.wsUrl, { origin: 'moz-extension://runtime-smoke', handshakeTimeout: 10_000 })
   const frames = []

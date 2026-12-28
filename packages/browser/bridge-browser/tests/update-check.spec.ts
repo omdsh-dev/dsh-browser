@@ -115,7 +115,15 @@ function elements(node: unknown): Element[] {
 async function loadClient(fetchImpl: unknown) {
   const state: unknown[] = []
   let cursor = 0
+  const writeText = vi.fn(async (_value: string) => {})
   const React = {
+    useRef: () => ({ current: null }),
+    useEffect: (effect: () => void) => {
+      const index = cursor++
+      if (index in state) return
+      state[index] = true
+      effect()
+    },
     createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) =>
       ({ type, props: props ?? {}, children }),
     useState: (initial: unknown) => {
@@ -131,7 +139,7 @@ async function loadClient(fetchImpl: unknown) {
     __ModuleLoader__: { load: (entry: { factory: typeof factory }) => { factory = entry.factory } },
   }
   const source = await readFile(new URL('../src/client.js', import.meta.url), 'utf8')
-  runInNewContext(source, { window, fetch: fetchImpl, AbortSignal, navigator: { language: 'en' } })
+  runInNewContext(source, { window, fetch: fetchImpl, AbortSignal, navigator: { language: 'en', clipboard: { writeText } } })
 
   const slots = new Map<string, { options: Record<string, unknown>; component: (props: unknown) => Element | null }>()
   let dictionaries: Record<string, Record<string, string>> = {}
@@ -155,8 +163,32 @@ async function loadClient(fetchImpl: unknown) {
     cursor = 0
     return elements((element.type as (props: unknown) => Element)(element.props))
   }
-  return { slots, dictionaries, t, render }
+  return { slots, dictionaries, t, render, writeText }
 }
+
+describe('plugin connection settings', () => {
+  it.each([false, true])('copies the correct field (token: %s) and keeps the token masked', async secret => {
+    const wsUrl = 'ws://127.0.0.1:43189/ext/bridge'
+    const token = 'test-only-token'
+    const fetchImpl = github(secret ? { token } : { wsUrl })
+    const client = await loadClient(fetchImpl)
+    const bundle = client.slots.get('plugins.bundle.config')!
+    const row = client.slots.get('plugins.row.config')!
+    expect(bundle.options.key).toBe('@yuxianglin/dsh-bridge-browser')
+    expect(row.options.key).toBe(bundle.options.key + '#bridge-browser')
+    expect(row.component).toBe(bundle.component)
+    const settings = bundle.component({ t: client.t })!
+    const field = settings.children[secret ? 1 : 0] as Element
+    await vi.waitFor(() => {
+      const tree = client.render(field)
+      expect(tree.find(el => el.type === 'code')?.children).toEqual([secret ? '••••••••••••' : wsUrl])
+    })
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3080/ext/bridge-' + (secret ? 'token' : 'config'))
+    const copy = client.render(field).find(el => el.type === 'button' && el.children[0] === 'Copy')!
+    ;(copy.props.onClick as () => void)()
+    expect(client.writeText).toHaveBeenCalledWith(secret ? token : wsUrl)
+  })
+})
 
 describe('plugin page update check', () => {
   it('renders only on this plugin and shows the result of a check', async () => {

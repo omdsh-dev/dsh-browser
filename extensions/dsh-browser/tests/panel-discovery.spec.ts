@@ -132,6 +132,22 @@ describe('discovery settings', () => {
     expect(addressInput().value).toBe('ws://127.0.0.1:60222/ext/bridge')
   })
 
+  it('reconnects with the selected address and edited token without saving unrelated settings', async () => {
+    await openSettings()
+    startDiscovery.mockResolvedValueOnce([instance(60222)])
+    await act(async () => { detectButton().click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('.device-row')!.click() })
+    const token = document.querySelector<HTMLInputElement>('.settings-panel input[type=password]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(token, ' test-token ')
+      token.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { document.querySelector<HTMLButtonElement>('.settings-reconnect button')!.click() })
+    expect(updateSettings).toHaveBeenCalledWith({
+      bridgeUrl: instance(60222).wsUrl, token: 'test-token',
+    }, { reconnect: true })
+  })
+
   it('reports a scan that found nothing', async () => {
     await openSettings()
     await act(async () => { detectButton().click() })

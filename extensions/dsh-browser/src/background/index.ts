@@ -250,7 +250,7 @@ async function discoverBridgeUrl(
       ...(lastBridgeUrl === undefined ? {} : { rememberedUrl: lastBridgeUrl }),
       ...(excludeUrl === undefined ? {} : { excludeUrl }),
     }), {
-      probe: (port, timeoutMs) => readBridgeConfig(port, timeoutMs),
+      probe: (port, timeoutMs, signal) => readBridgeConfig(port, timeoutMs, fetch, signal),
       shouldContinue,
     }, { stopAtFirstHit: true })
     // A pass that lost its lease (panel closed, newer settings) reports nothing
@@ -2022,7 +2022,7 @@ async function runPanelDiscovery(port: chrome.runtime.Port, id: string): Promise
     const instances = await discoverInstances(planDiscovery({
       ...(lastBridgeUrl === undefined ? {} : { rememberedUrl: lastBridgeUrl }),
     }), {
-      probe: (candidate, timeoutMs) => readBridgeConfig(candidate, timeoutMs),
+      probe: (candidate, timeoutMs) => readBridgeConfig(candidate, timeoutMs, fetch, controller.signal),
       shouldContinue: () => !controller.signal.aborted,
       onProgress: (progress) => {
         if (activeScan?.id !== id) return

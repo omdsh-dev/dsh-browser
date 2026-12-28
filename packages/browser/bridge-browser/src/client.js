@@ -3,7 +3,7 @@
  *
  * When the host plugin is active, this client registers a General-settings row
  * that shows the pasteable bridge WebSocket URL for the Chrome extension, and
- * an update check on this plugin's page in the plugin manager.
+ * connection settings and an update check on the plugin details page.
  */
 window.__ModuleLoader__.load({
   id: '@yuxianglin/dsh-bridge-browser',
@@ -23,6 +23,13 @@ window.__ModuleLoader__.load({
 
     const dictionaries = {
       zh: {
+        'settings.summary': '桥地址与 Token',
+        'bridgeToken.title': '浏览器桥 Token',
+        'bridgeToken.help': '本机 Chrome 和 Edge 通常无需填写。请勿与他人分享 Token。',
+        'bridgeToken.unavailable': '仅可在本机 DSH 中读取 Token',
+        'bridgeToken.show': '显示',
+        'bridgeToken.copyFailed': '无法访问剪贴板，请显示后手动复制。',
+        'bridgeToken.hide': '隐藏',
         'bridgeAddress.title': '浏览器桥地址',
         'bridgeAddress.help': '粘贴到 Chrome 扩展「桥地址」设置；本机一般无需 Token。',
         'bridgeAddress.copy': '复制',
@@ -42,6 +49,13 @@ window.__ModuleLoader__.load({
         'updateCheck.compare': '查看变更',
       },
       en: {
+        'settings.summary': 'Bridge address and token',
+        'bridgeToken.title': 'Browser bridge token',
+        'bridgeToken.help': 'Local Chrome and Edge usually need no token. Keep this token private.',
+        'bridgeToken.unavailable': 'Token available only in local DSH',
+        'bridgeToken.show': 'Show',
+        'bridgeToken.copyFailed': 'Clipboard unavailable. Show the token to copy it manually.',
+        'bridgeToken.hide': 'Hide',
         'bridgeAddress.title': 'Browser bridge address',
         'bridgeAddress.help': 'Paste into the Chrome extension Bridge address setting. Loopback needs no token.',
         'bridgeAddress.copy': 'Copy',
@@ -114,23 +128,50 @@ window.__ModuleLoader__.load({
       return () => style.remove()
     }
 
-    function BridgeAddressRow({ t }) {
-      const [address, setAddress] = React.useState('')
+    async function resolveBridgeToken() {
+      const response = await fetch(bridgeHttpUrl('/ext/bridge-token'), {
+        method: 'POST',
+        headers: { 'X-DSH-Bridge': 'settings' },
+        credentials: 'same-origin',
+        mode: 'same-origin',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3_000),
+      })
+      if (!response.ok) throw new Error('Bridge token unavailable')
+      const { token } = await response.json()
+      if (typeof token !== 'string' || !token) throw new Error('Missing bridge token')
+      return token
+    }
+
+    function BridgePluginSettings({ t, view }) {
+      if (view === 'summary') return t('settings.summary')
+      return React.createElement('div', null,
+        React.createElement(BridgeAddressRow, { t }),
+        React.createElement(BridgeAddressRow, { t, secret: true }),
+      )
+    }
+
+    function BridgeAddressRow({ t, secret = false }) {
+      const [text, setText] = React.useState('')
+      const [visible, setVisible] = React.useState(false)
+      const code = React.useRef(null)
+      const prefix = secret ? 'bridgeToken' : 'bridgeAddress'
       const [status, setStatus] = React.useState('loading')
       const [copied, setCopied] = React.useState(false)
+      const [copyFailed, setCopyFailed] = React.useState(false)
 
       React.useEffect(() => {
         let cancelled = false
-        void resolveBridgeWsUrl(window.location).then((url) => {
+        void (secret ? resolveBridgeToken() : resolveBridgeWsUrl(window.location)).then((value) => {
           if (cancelled) return
-          setAddress(url)
+          setText(value)
           setStatus('ready')
         }).catch(() => {
           if (cancelled) return
           setStatus('error')
         })
         return () => { cancelled = true }
-      }, [])
+      }, [secret])
 
       React.useEffect(() => {
         if (!copied) return undefined
@@ -139,13 +180,18 @@ window.__ModuleLoader__.load({
       }, [copied])
 
       const onCopy = React.useCallback(async () => {
-        if (address === '') return
+        if (text === '') return
         try {
-          await navigator.clipboard.writeText(address)
+          await navigator.clipboard.writeText(text)
+          setCopyFailed(false)
           setCopied(true)
         } catch {
           const selection = window.getSelection()
-          const node = document.querySelector('.dshBridgeAddressValue')
+          if (secret && !visible) {
+            setCopyFailed(true)
+            return
+          }
+          const node = code.current
           if (selection !== null && node instanceof HTMLElement) {
             const range = document.createRange()
             range.selectNodeContents(node)
@@ -153,19 +199,19 @@ window.__ModuleLoader__.load({
             selection.addRange(range)
           }
         }
-      }, [address])
+      }, [text, secret, visible])
 
       const value = status === 'loading'
         ? t('bridgeAddress.loading')
         : status === 'error'
-          ? t('bridgeAddress.unavailable')
-          : address
+          ? t(prefix + '.unavailable')
+          : secret && !visible ? '••••••••••••' : text
 
       return React.createElement(
         'div',
         { className: 'dshBridgeAddressRow' },
-        React.createElement('div', { className: 'dshBridgeAddressTitle' }, t('bridgeAddress.title')),
-        React.createElement('p', { className: 'dshBridgeAddressHelp' }, t('bridgeAddress.help')),
+        React.createElement('div', { className: 'dshBridgeAddressTitle' }, t(prefix + '.title')),
+        React.createElement('p', { className: 'dshBridgeAddressHelp' }, copyFailed && !visible ? t('bridgeToken.copyFailed') : t(prefix + '.help')),
         React.createElement(
           'div',
           { className: 'dshBridgeAddressBody' },
@@ -173,16 +219,21 @@ window.__ModuleLoader__.load({
             'code',
             {
               className: 'dshBridgeAddressValue',
-              title: address || undefined,
+              ref: code,
             },
             value,
           ),
+          secret && status === 'ready' ? React.createElement('button', {
+            type: 'button',
+            className: 'dshBridgeAddressCopy',
+            onClick: () => setVisible(!visible),
+          }, t(visible ? 'bridgeToken.hide' : 'bridgeToken.show')) : null,
           React.createElement(
             'button',
             {
               type: 'button',
               className: 'dshBridgeAddressCopy',
-              disabled: status !== 'ready' || address === '',
+              disabled: status !== 'ready' || text === '',
               onClick: () => { void onCopy() },
             },
             copied ? t('bridgeAddress.copied') : t('bridgeAddress.copy'),
@@ -393,6 +444,12 @@ window.__ModuleLoader__.load({
         order: 100,
         locale: LOCALE_NS,
       }, BridgeAddressRow))
+      for (const [name, key] of [
+        ['plugins.bundle.config', PACKAGE_NAME],
+        ['plugins.row.config', PACKAGE_NAME + '#bridge-browser'],
+      ]) {
+        ctx.slots.inject(name, () => ctx.slots.register({ name, key, locale: LOCALE_NS }, BridgePluginSettings))
+      }
       ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
         name: 'plugins.detail.section',
         id: 'bridge-browser-update-check',

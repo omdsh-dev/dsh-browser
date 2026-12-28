@@ -59,7 +59,7 @@ Open the sidebar to establish the default on-demand connection. An established c
 
 To use browser tools directly from DSH while the sidebar is closed, enable **Keep connected in the background** in the extension settings and save. The extension then connects at browser startup and recovers after service or worker restarts. When discovery finds no service, it retries after 30, 60, then 120 seconds. Both the extension and bridge service must support background connections; the settings page reports when the bridge needs an update.
 
-Only one browser profile can hold the connection. Background connections wait for the current owner to disconnect, including after a browser restart. **Reconnect** explicitly takes over using the saved settings. Page-sharing and approval settings continue to apply; pending approvals can use browser notifications when the sidebar is closed. Disabling background connection prevents later background recovery and preserves a healthy connection already established by the user.
+Only one browser profile can hold the connection. Background connections wait for the current owner to disconnect, including after a browser restart. **Reconnect** saves the address and token currently in the form and takes over the connection. Other edits still require **Save**. Page-sharing and approval settings continue to apply; pending approvals can use browser notifications when the sidebar is closed. Disabling background connection prevents later background recovery and preserves a healthy connection already established by the user.
 
 ## Composer controls: permission, model, commands, and skills
 

@@ -120,11 +120,10 @@ export interface BridgeServerDeps {
   pingIntervalMs?: number
 }
 
-/** One in-flight tool call awaiting the extension's `tool.result`. */
-interface PendingTool {
+/** Settling an extension request also releases its timer and cancellation listener. */
+interface PendingRequest {
   resolve: (result: unknown) => void
   reject: (error: BridgeToolError) => void
-  timer: NodeJS.Timeout
 }
 
 /** A socket that passed authentication and owns the single active slot. */
@@ -169,12 +168,8 @@ export function messageToText(data: Buffer | ArrayBuffer | Buffer[]): string {
 export class BridgeServer {
   private readonly wss = new WebSocketServer({ noServer: true })
   private current: ReadyConnection | null = null
-  private readonly pendingTools = new Map<string, PendingTool>()
-  private readonly pendingBrowser = new Map<string, {
-    resolve: (value: unknown) => void
-    reject: (error: BridgeToolError) => void
-    timer: NodeJS.Timeout
-  }>()
+  private readonly pendingTools = new Map<string, PendingRequest>()
+  private readonly pendingBrowser = new Map<string, PendingRequest>()
   private readonly orderedSessionRpcs = new Map<string, Promise<void>>()
   private closed = false
 
@@ -223,47 +218,14 @@ export class BridgeServer {
     if (signal.aborted) {
       throw new BridgeToolError('bridge-closed', 'tool call cancelled before dispatch')
     }
-    const id = randomUUID()
-    const expiresAt = Date.now() + timeoutMs
-    return new Promise<unknown>((resolve, reject) => {
-      let timer: NodeJS.Timeout
-      const settle = (error: BridgeToolError): void => {
-        clearTimeout(timer)
-        this.pendingTools.delete(id)
-        signal.removeEventListener('abort', onAbort)
-        reject(error)
-      }
-      const cancel = (error: BridgeToolError): void => {
-        // The extension may be paused on a user approval after the caller has
-        // stopped waiting. Withdraw that approval before settling locally so
-        // a late click cannot execute an expired action.
-        sendFrame(conn.ws, { t: 'tool.cancel', id })
-        settle(error)
-      }
-      const onAbort = (): void => {
-        cancel(new BridgeToolError('bridge-closed', 'tool call cancelled before the extension answered'))
-      }
-      timer = setTimeout(() => {
-        cancel(new BridgeToolError('timeout', `browser action "${name}" timed out after ${timeoutMs}ms`))
-      }, timeoutMs)
-      signal.addEventListener('abort', onAbort, { once: true })
-      this.pendingTools.set(id, { resolve, reject, timer })
-      conn.ws.send(JSON.stringify({
-        t: 'tool.call',
-        id,
-        name,
-        args,
-        expiresAt,
-        ...(sessionId === undefined ? {} : { sessionId }),
-      } satisfies BridgeFrame), (error) => {
-        /* v8 ignore next -- teardown race: when the write fails, the socket's
-        close handler settles the same call with the same code; the callback
-        path is a defensive second settle, covered via the close path */
-        if (error != null) {
-          settle(new BridgeToolError('bridge-closed', `bridge socket failed before delivery: ${error.message}`))
-        }
-      })
-    })
+    return this.dispatch(conn, {
+      t: 'tool.call',
+      id: randomUUID(),
+      name,
+      args,
+      expiresAt: Date.now() + timeoutMs,
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }, signal, timeoutMs)
   }
 
   /**
@@ -338,33 +300,56 @@ export class BridgeServer {
     if (signal.aborted) {
       return Promise.reject(new BridgeToolError('bridge-closed', 'browser request cancelled before dispatch'))
     }
+    return this.dispatch(conn, frame, signal, timeoutMs)
+  }
+
+  private dispatch(
+    conn: ReadyConnection,
+    frame: Extract<ServerFrame, { t: 'tool.call' | 'browser.pages' | 'browser.read' }>,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    const { id } = frame
+    const pending = frame.t === 'tool.call' ? this.pendingTools : this.pendingBrowser
     return new Promise((resolve, reject) => {
-      const settle = (error: BridgeToolError): void => {
+      const message = JSON.stringify(frame)
+      const cleanup = (): void => {
         clearTimeout(timer)
-        this.pendingBrowser.delete(frame.id)
+        pending.delete(id)
         signal.removeEventListener('abort', onAbort)
+      }
+      const fail = (error: unknown): void => {
+        cleanup()
         reject(error)
       }
+      const cancel = (error: BridgeToolError): void => {
+        // Withdraw any outstanding approval so a late click cannot run an expired action.
+        if (frame.t === 'tool.call') sendFrame(conn.ws, { t: 'tool.cancel', id })
+        fail(error)
+      }
       const onAbort = (): void => {
-        settle(new BridgeToolError('bridge-closed', 'browser request cancelled before the extension answered'))
+        const label = frame.t === 'tool.call' ? 'tool call' : 'browser request'
+        cancel(new BridgeToolError('bridge-closed', `${label} cancelled before the extension answered`))
       }
       const timer = setTimeout(() => {
-        settle(new BridgeToolError('timeout', `browser request timed out after ${timeoutMs}ms`))
+        const label = frame.t === 'tool.call' ? `browser action "${frame.name}"` : 'browser request'
+        cancel(new BridgeToolError('timeout', `${label} timed out after ${timeoutMs}ms`))
       }, timeoutMs)
       signal.addEventListener('abort', onAbort, { once: true })
-      this.pendingBrowser.set(frame.id, {
-        resolve: (value) => {
-          clearTimeout(timer)
-          this.pendingBrowser.delete(frame.id)
-          signal.removeEventListener('abort', onAbort)
+      pending.set(id, {
+        resolve: value => {
+          cleanup()
           resolve(value)
         },
-        reject: settle,
-        timer,
+        reject: fail,
       })
-      conn.ws.send(JSON.stringify(frame), (error) => {
-        if (error != null) settle(new BridgeToolError('bridge-closed', `bridge socket failed before delivery: ${error.message}`))
-      })
+      try {
+        conn.ws.send(message, error => {
+          if (error != null) fail(new BridgeToolError('bridge-closed', `bridge socket failed before delivery: ${error.message}`))
+        })
+      } catch (error) {
+        fail(error)
+      }
     })
   }
 
@@ -658,8 +643,6 @@ export class BridgeServer {
   private settleTool(frame: Extract<ClientFrame, { t: 'tool.result' }>): void {
     const pending = this.pendingTools.get(frame.id)
     if (pending === undefined) return
-    clearTimeout(pending.timer)
-    this.pendingTools.delete(frame.id)
     if (frame.ok) pending.resolve(frame.result)
     else pending.reject(new BridgeToolError(frame.error.code, frame.error.message || 'browser action failed'))
   }
@@ -674,15 +657,10 @@ export class BridgeServer {
     if (conn.ws.readyState === WebSocket.OPEN || conn.ws.readyState === WebSocket.CONNECTING) {
       conn.ws.close(4000, 'replaced')
     }
-    for (const [id, pending] of this.pendingTools) {
-      clearTimeout(pending.timer)
-      this.pendingTools.delete(id)
-      pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
-    }
-    for (const [id, pending] of this.pendingBrowser) {
-      clearTimeout(pending.timer)
-      this.pendingBrowser.delete(id)
-      pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
+    for (const requests of [this.pendingTools, this.pendingBrowser]) {
+      for (const pending of requests.values()) {
+        pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
+      }
     }
   }
 }

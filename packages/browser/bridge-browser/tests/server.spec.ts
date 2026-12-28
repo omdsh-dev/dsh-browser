@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -509,13 +510,15 @@ describe('BridgeServer', () => {
     const { ws, frames } = await connect(h.url)
     send(ws, { t: 'hello', token: TOKEN, caps: { textOnly: true, snapshotMaxChars: 12000, maxInteractiveItems: 60 } })
     await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
-    const result = h.bridge.requestTool('browser_click', { index: 1 }, new AbortController().signal)
+    const controller = new AbortController()
+    const result = h.bridge.requestTool('browser_click', { index: 1 }, controller.signal)
     await waitFor(() => frames.some((f) => f.t === 'tool.call'))
     const call = frames.find((f) => f.t === 'tool.call') as Extract<BridgeFrame, { t: 'tool.call' }>
     expect(call.name).toBe('browser_click')
     expect(call.args).toEqual({ index: 1 })
     send(ws, { t: 'tool.result', id: call.id, ok: true, result: { text: 'clicked' } })
     await expect(result).resolves.toEqual({ text: 'clicked' })
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0)
     ws.close()
   })
 
@@ -565,12 +568,14 @@ describe('BridgeServer', () => {
     const { ws, frames } = await connect(h.url)
     send(ws, { t: 'hello', token: TOKEN, caps: { textOnly: true, snapshotMaxChars: 12000, maxInteractiveItems: 60 } })
     await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
-    const result = h.bridge.requestTool('browser_navigate', { url: 'https://x' }, new AbortController().signal)
+    const controller = new AbortController()
+    const result = h.bridge.requestTool('browser_navigate', { url: 'https://x' }, controller.signal)
     await waitFor(() => frames.some((f) => f.t === 'tool.call'))
     const call = frames.find((f) => f.t === 'tool.call') as Extract<BridgeFrame, { t: 'tool.call' }>
     send(ws, { t: 'tool.result', id: call.id, ok: false, error: { code: 'action-failed', message } })
     await expect(result).rejects.toBeInstanceOf(BridgeToolError)
     await expect(result).rejects.toMatchObject({ code: 'action-failed', message: expectedMessage })
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0)
     ws.close()
   })
 
@@ -580,7 +585,8 @@ describe('BridgeServer', () => {
     const first = await connect(h.url)
     send(first.ws, { t: 'hello', token: TOKEN, caps: { textOnly: true, snapshotMaxChars: 12000, maxInteractiveItems: 60 } })
     await waitFor(() => first.frames.some((f) => f.t === 'hello.ok'))
-    const pending = h.bridge.requestTool('browser_click', {}, new AbortController().signal)
+    const controller = new AbortController()
+    const pending = h.bridge.requestTool('browser_click', {}, controller.signal)
     // Attach the assertion eagerly: the replacement below settles it before the final await.
     const pendingAssertion = expect(pending).rejects.toMatchObject({ code: 'bridge-closed' })
     await waitFor(() => first.frames.some((f) => f.t === 'tool.call'))
@@ -590,6 +596,7 @@ describe('BridgeServer', () => {
     await waitFor(() => second.frames.some((f) => f.t === 'hello.ok'))
 
     await pendingAssertion
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0)
     first.ws.close()
     second.ws.close()
   })

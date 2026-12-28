@@ -70,6 +70,36 @@ describe('discoverInstances', () => {
     expect(seen).not.toContain(43189)
   })
 
+  it('returns the preferred bridge without waiting for a slower lower-priority port', async () => {
+    const cancelled: number[] = []
+    const result = await discoverInstances(planDiscovery({}), {
+      probe: async (port, _, signal) => {
+        if (port === 3080) return payload(port)
+        return new Promise<undefined>(resolve => {
+          signal?.addEventListener('abort', () => {
+            cancelled.push(port)
+            resolve(undefined)
+          }, { once: true })
+        })
+      },
+      shouldContinue: () => true,
+    }, { stopAtFirstHit: true })
+    expect(result).toMatchObject([{ port: 3080 }])
+    expect(cancelled).toEqual([3081, 3090, 14389])
+  }, 1_000)
+
+  it('preserves priority when another bridge responds first', async () => {
+    let release!: (value: BridgeConfigPayload) => void
+    const preferred = new Promise<BridgeConfigPayload>(resolve => { release = resolve })
+    const result = discoverInstances(planDiscovery({}), {
+      probe: async port => port === 3080 ? preferred : payload(port),
+      shouldContinue: () => true,
+    }, { stopAtFirstHit: true })
+    await Promise.resolve()
+    release(payload(3080))
+    expect((await result).map(instance => instance.port)).toEqual([3080])
+  })
+
   it('enumerates every group and merges the sources that agreed on one URL', async () => {
     // The fixed port and the beacon advertise the same bridge: one instance, two sources.
     const beacon: BridgeConfigPayload = { ...payload(51801), beacon: true, pid: 4242, startedAt: '2026-10-18T00:00:00.000Z' }
@@ -147,6 +177,20 @@ describe('readBridgeConfig', () => {
       startedAt: '2026-10-18T00:00:00.000Z',
     })
     expect(fetchImpl).toHaveBeenCalledWith('http://127.0.0.1:43189/ext/bridge-config', expect.anything())
+  })
+
+  it('forwards scan cancellation to the in-flight fetch', async () => {
+    const controller = new AbortController()
+    let active: AbortSignal | null | undefined
+    const pending = readBridgeConfig(43189, 1_500, async (_, init) => {
+      active = init?.signal
+      return new Promise<Response>((_, reject) => {
+        active?.addEventListener('abort', () => reject(active?.reason), { once: true })
+      })
+    }, controller.signal)
+    controller.abort()
+    expect(active?.aborted).toBe(true)
+    await expect(pending).resolves.toBeUndefined()
   })
 
   it('ignores non-2xx answers, foreign URLs, and transport failures', async () => {
