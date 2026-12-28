@@ -509,6 +509,26 @@ function tabLabel(tab: AffinityTab | null, unknownTab: string): string {
   }
 }
 
+function tabHostname(tab: AffinityTab): string {
+  try {
+    return new URL(tab.url).hostname
+  } catch {
+    return ''
+  }
+}
+
+function ControlledPageStrip({ tab, copy }: { tab: AffinityTab; copy: PanelCopy }): React.JSX.Element {
+  const label = tabLabel(tab, copy.tabHandoff.unknownTab)
+  const host = tabHostname(tab)
+  return (
+    <div className="controlled-page" role="status" title={tab.url.trim() === '' ? label : tab.url}>
+      <span className="controlled-page-label">{copy.tabHandoff.controlling}</span>
+      <span className="controlled-page-title">{label}</span>
+      {host !== '' && host !== label && <span className="controlled-page-host">{host}</span>}
+    </div>
+  )
+}
+
 function TabAffinityBanner({
   state,
   copy,
@@ -518,6 +538,9 @@ function TabAffinityBanner({
   copy: PanelCopy
   onDecision: (decision: TabAffinityDecision) => void
 }): React.JSX.Element | null {
+  if (state?.status === 'following' && state.controlled !== null) {
+    return <ControlledPageStrip tab={state.controlled} copy={copy} />
+  }
   if (state === null || state.status === 'unbound' || state.status === 'following') return null
   const controlled = tabLabel(state.controlled, copy.tabHandoff.closedTab)
   const active = tabLabel(state.active, copy.tabHandoff.unknownTab)
