@@ -199,4 +199,4 @@ The project website is a dependency-free static site in `site/` (English at `/`,
 - Page content sharing offers **Share automatically** (default), **Ask every time**, and **Off**.
 - Text snapshots mask password and payment-card values. Screenshots capture visible pixels without masking.
 - Page operations require approval by default. You can trust individual sites or enable **Allow unrestricted browser control**. Developer tools require separate authorization.
-- When you switch tabs, the assistant asks which page to continue working on. Turning off **Ask when switching tabs** keeps it on its original page.
+- When you switch tabs, the assistant asks which page to continue working on. Turning off **Ask when switching tabs** keeps it on its original page. While the controlled page is the visible tab, a **Controlling** strip in the side panel shows its title and host.

@@ -124,6 +124,49 @@ textarea:focus-visible {
   background: rgba(255, 255, 255, 0.92);
 }
 
+.controlled-page {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--blue-wash);
+  color: var(--ink);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.35;
+}
+
+.controlled-page-label {
+  flex: 0 0 auto;
+  color: var(--blue-ink);
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.controlled-page-title,
+.controlled-page-host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.controlled-page-title {
+  flex: 0 1 auto;
+  color: var(--ink-strong);
+  font-weight: 550;
+}
+
+.controlled-page-host {
+  max-width: 40%;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: calc(10.5px * var(--ui-scale));
+}
+
 .tab-affinity {
   position: relative;
   flex: 0 0 auto;

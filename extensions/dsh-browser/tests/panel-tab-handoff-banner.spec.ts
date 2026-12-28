@@ -112,6 +112,28 @@ describe('tab handoff banner', () => {
       .map((button) => button.textContent ?? '')
   }
 
+  it('names the controlled page while it is the visible tab', async () => {
+    await renderConnected()
+    await pushAffinity({ revision: 1, status: 'unbound', controlled: null, active: controlled, pinned: false })
+    expect(document.querySelector('.controlled-page')).toBeNull()
+
+    await pushAffinity({ revision: 2, status: 'following', controlled, active: controlled, pinned: false })
+    const strip = document.querySelector<HTMLElement>('.controlled-page')!
+    expect(strip.querySelector('.controlled-page-label')?.textContent).toBe('Controlling')
+    expect(strip.querySelector('.controlled-page-title')?.textContent).toBe('Pull request #3')
+    expect(strip.querySelector('.controlled-page-host')?.textContent).toBe('example.com')
+    expect(strip.title).toBe(controlled.url)
+
+    const untitled = { ...controlled, title: '', url: 'https://docs.example.org/guide' }
+    await pushAffinity({ revision: 3, status: 'following', controlled: untitled, active: untitled, pinned: false })
+    expect(document.querySelector('.controlled-page-title')?.textContent).toBe('docs.example.org')
+    expect(document.querySelector('.controlled-page-host')).toBeNull()
+
+    await pushAffinity({ revision: 4, status: 'handoff', controlled, active, pinned: false })
+    expect(document.querySelector('.controlled-page')).toBeNull()
+    expect(document.querySelector('.tab-affinity')).not.toBeNull()
+  })
+
   it('offers only the two binding answers', async () => {
     await renderConnected()
 

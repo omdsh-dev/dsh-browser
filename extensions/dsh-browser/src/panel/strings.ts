@@ -51,6 +51,7 @@ export interface PanelCopy {
     lostTitle: string
     lostBody: string
     useCurrent: string
+    controlling: string
   }
   question: {
     eyebrow: string
@@ -380,6 +381,7 @@ const EN: PanelCopy = {
     lostTitle: 'The controlled tab was closed',
     lostBody: 'Browser actions are paused to avoid operating the wrong page.',
     useCurrent: 'Use current page',
+    controlling: 'Controlling',
   },
   question: {
     eyebrow: 'Waiting for your answer',
@@ -711,6 +713,7 @@ const ZH: PanelCopy = {
     lostTitle: '受控标签页已关闭',
     lostBody: '为避免操作错页，浏览器操作已暂停。',
     useCurrent: '使用当前页面',
+    controlling: '正在控制',
   },
   question: {
     eyebrow: '等待你的回答',
