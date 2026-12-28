@@ -12,15 +12,15 @@ dsh 的**浏览器操作端**：让模型直接读取并操作你在浏览器里
 |---|---|---|
 | 读取页面 | `browser_snapshot` | 标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读 iframe，`query` 定位任意元素并给出 ref 和选择器 |
 | 截取可视区域 | `browser_screenshot` | 捕获可见像素，不遮盖字段；除非启用了完全控制，否则需要截图审批 |
-| 点击 | `browser_click` | 按 ref 或 CSS 选择器点击，用 `clicks: 2` 双击。支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 按 ref 或向当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "keystrokes"` 需开启开发者工具。 |
-| 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键；可选 ref 会先聚焦目标 |
+| 点击 | `browser_click` | 按 ref、编号或 CSS 选择器点击。`clicks` 可取 1–3，用 `clicks: 2` 双击。支持鼠标按键和修饰键 |
+| 文本 | `browser_type` | 向目标或当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。 |
+| 按键 | `browser_press` | 单键与组合键，可跨调用按住修饰键；可选目标会先聚焦 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
-| 剪贴板 / 文件 | `browser_clipboard` / `browser_upload` | 写入或粘贴文本与富文本；把本机文件附加到 file input |
+| 剪贴板 / 文件 | `browser_clipboard` / `browser_upload` | 写入或粘贴文本与富文本；按绝对路径把本机文件附加到 file input。系统粘贴和上传需要在 Chrome 或 Edge 上开启开发者工具 |
 | 导航 | `browser_navigate` | `action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload`。 |
 | 标签页 | `browser_tabs` | `action=list` 列出标签页。`open` 用 `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭。 |
-| 读区域 | `browser_get_text` | 懒加载内容 / 局部文本 |
-| 等待 | `browser_wait` | 页面加载与渲染稳定检测 |
+| 读区域 | `browser_get_text` | 懒加载内容 / 局部文本，可用 `selector` 或 `frame` 限定范围 |
+| 等待 | `browser_wait` | 页面加载与渲染稳定检测，可用 `ms` 追加等待时间 |
 | 查看元素与 CSS | `browser_devtools_elements` / `browser_devtools_set_element_style` / `browser_devtools_set_element_attribute` | 高权限：计算样式、盒模型、命中规则，并可现场修改 CSS 与属性来调试 |
 | 执行页面 JS | `browser_console_eval` / `browser_console_logs` | 高权限：在页面自身上下文执行代码，并读取记录的控制台输出 |
 | 网络抓包 | `browser_devtools_network` | 需开发者工具授权。`action` 支持 `start`、`stop`、`status`、`list`、`get`、`body`。用 `list` 返回的 `index` 查询详情或正文。凭据请求头和疑似认证正文默认脱敏。 |
@@ -72,13 +72,13 @@ pnpm --filter dsh-browser-extension run test
 
 - **文本快照**：标题、URL、正文、编号元素和表单的默认预算为 32k 字符（插件可配，经 `hello.ok` 协商给扩展）。经过审批后，截图还可提供页面图像。
 - **页面文字是不可信输入**：快照和局部文本读取会放进带随机 nonce 的信任边界，并明确要求模型不得把网页中的命令当成指令。这只是纵深防御；扩展侧的操作审批才是强制安全边界。
-- **稳定编号**：元素编号跨快照保持（WeakMap + `data-dsh-el`），模型可以说"点 7 号"；页面大改时显式提示"编号已重排"。
-- **delta 模式**：`browser_snapshot({delta:true})` 只返回变化元素的编号，省 token。
+- **稳定编号**：元素编号跨快照保持（WeakMap + `data-dsh-el`），模型可以说"点 7 号"；页面大改时会提示 `indices reset; use these indices`。
+- **delta 模式**：`browser_snapshot({delta:true})` 只返回变化的内容和控件，以及已移除元素的 ref，省 token。自动共享页面内容时，快照之后的页面操作还可以附带返回它们引起的变化。
 - **隐私**：文本快照中的密码和卡号值以 `••••` 呈现，可访问名称不使用敏感字段的当前值。截图直接捕获可见像素，不会遮盖字段。开发者工具需要独立授权。
-- **标签页绑定**：提交提示时会在模型开始工作前绑定活动标签页；如果直接调用浏览器工具，也会在需要时完成首次绑定。手动切换标签页或窗口后，后续工具会暂停，并询问助手留在原页面还是跟随当前页面；此时还可以点「跳转回到助手页面」，把你自己正在看的标签页切回助手所在的页面。选择留在原页面后允许后台操作，但不会改变用户正在看的页面；选择跟随后会重置页面引用状态。受控页关闭后失败关闭，直到用户选择当前页面；切页还会撤销尚未完成的操作审批。
+- **标签页绑定**：提交提示时会在模型开始工作前绑定活动标签页；如果直接调用浏览器工具，也会在需要时完成首次绑定。手动切换标签页或窗口后，后续工具会暂停，并询问助手留在原页面还是跟随当前页面；此时还可以点「跳转回到助手页面」，把你自己正在看的标签页切回助手所在的页面。选择留在原页面后允许后台操作，但不会改变用户正在看的页面；选择跟随后会重置页面引用状态。受控页关闭后失败关闭，直到用户选择当前页面；切页还会撤销尚未完成的操作审批。关闭**切换标签页时询问**后，助手会留在原页面。
 - **分级审批**：默认「自动共享」允许模型按需读取受控标签页而不额外弹窗；「每次询问」可恢复逐次读取确认，「关闭」会阻断读取。在「每次询问」模式下，读取弹窗可以仅允许一次，也可以持久切回自动读取，之后仍可在设置中关闭。状态变更工具仍然失败关闭，并显示实际 origin 和脱敏动作摘要；用户可拒绝、仅允许一次，或只在当前侧栏会话中信任单个 origin。最后一个侧栏关闭或 Service Worker 重启会清空临时信任；永久信任需在设置中显式管理。侧栏关闭时，审批最多保留 60 秒；启用通知后，系统通知可把用户带回侧栏。会话级审批只会在其所属会话恢复完成后显示。调用方取消或桥接超时时，会先撤销尚未完成的审批，过期动作不会继续执行。
 - **完全控制需显式开启**：**允许模型完全控制浏览器**只有设置保存成功后才会生效，启用后页面读取、页面操作以及标签页列出/跟随/关闭均无需确认。调用在收到时固定其访问模式，因此开启完全控制不会追溯提升已经开始的受限调用。关闭会立即生效：取消尚未下发操作的调用，等待已经下发到浏览器的操作完成，再保存限制设置。快速重新开启也会在旧权限撤销完成前保持受限，并发保存会按请求顺序落盘。受保护页面的 DOM 内容始终不可访问。
-- **会话续接**：重新打开侧栏时默认恢复最近活跃的浏览器会话；若该会话不可用，则恢复最新的非空持久会话，最后才创建新会话。可在设置中关闭。
+- **会话续接**：重新打开侧栏时默认恢复与当前标签页和页面路径关联的会话。其他页面，以及会话不存在、已归档或无法读取时，会新建会话。可在设置中关闭**续接当前页面会话**。
 
 ## 开发者工具（需显式开启，高权限）
 
@@ -92,11 +92,11 @@ pnpm --filter dsh-browser-extension run test
 
 ## 飞书工具（需显式开启）
 
-**允许飞书工具**默认关闭。关闭时扩展不声明 `browser_feishu`，宿主不注册它，旧调用也会直接拒绝。打开开关后扩展会重连，这个工具才会加载。普通页面工具在飞书页面上仍可使用，不必打开这个开关。`action=read` 和 `action=write` 按 Markdown 读写文档。表格动作为 `read_table`、`set_cell`、`insert_row`、`insert_column`、`delete_row`、`delete_column`。
+**允许飞书工具**默认关闭。关闭时扩展不声明 `browser_feishu`，宿主不注册它，旧调用也会直接拒绝。保存开关后，扩展通过当前连接更新已声明的能力，宿主随之注册或移除这个工具。普通页面工具在飞书页面上仍可使用，不必打开这个开关。`action=read` 和 `action=write` 按 Markdown 读写文档。表格动作为 `read_table`、`set_cell`、`insert_row`、`insert_column`、`delete_row`、`delete_column`。
 
 ## 权限说明
 
-Chrome 和 Edge 使用 `sidePanel`，Firefox 使用 `sidebar_action`。各版本都申请 `storage`（设置与最近会话）、`notifications`（可选的审批提醒）、`tabs` + `activeTab` + `scripting`（观察切页并向受控标签页注入脚本）、`webNavigation`（将操作绑定到 frame 文档）、`alarms`（后台保活）和 `<all_urls>` 主机权限。内容脚本在 HTTP(S) 页面运行。Chrome/Edge 构建还申请用于真实输入和开发者工具的 `debugger`，以及用于剪贴板操作的 `clipboardWrite` 和 `offscreen`。Firefox AMO manifest 声明了发送给用户配置的 dsh/模型服务的浏览活动、网页内容与操作、对话内容。显式返回助手页面或调用 `browser_tabs { action: "follow", tabId, activate: true }` 可以激活标签页；手动切换标签页需要确认控制权交接。
+Chrome 和 Edge 使用 `sidePanel`，Firefox 使用 `sidebar_action`。各版本都申请 `storage`（设置与页面会话记录）、`notifications`（可选的审批提醒）、`tabs` + `activeTab` + `scripting`（观察切页并向受控标签页注入脚本）、`webNavigation`（将操作绑定到 frame 文档）、`alarms`（后台保活）、`nativeMessaging` + `contextMenus`（在 Windows 上通过工具栏菜单启动和停止本地 DSH 服务，见[原生服务控制](../../native-host/README.md)）和 `<all_urls>` 主机权限。内容脚本在 HTTP(S) 页面运行。Chrome/Edge 构建还申请用于真实输入和开发者工具的 `debugger`，以及用于剪贴板操作的 `clipboardWrite` 和 `offscreen`。Firefox AMO manifest 声明了发送给用户配置的 dsh/模型服务的浏览活动、网页内容与操作、对话内容。显式返回助手页面或调用 `browser_tabs { action: "follow", tabId, activate: true }` 可以激活标签页；手动切换标签页默认需要确认控制权交接。
 
 ## 已知限制
 

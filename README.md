@@ -51,28 +51,29 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 
 | Capability | Tool | Notes |
 |---|---|---|
-| Read page | `browser_snapshot` | Structured text snapshot: title, URL, main text, numbered controls with refs, and masked form fields; `delta: true` returns only changes, `frame` reads one iframe, and `query` locates any element by text/selector/role and returns its ref and selector |
-| Click | `browser_click` | Click or double-click by ref or selector; supports mouse buttons and modifiers |
-| Text | `browser_type` | React/Vue-compatible input by ref; `replace` or `clear` clears the field first, `submit` presses Enter, and `mode` selects caret insertion or per-character key events |
-| Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional `ref` focuses the target first. `action: down/up` holds a key across calls and `repeat` repeats it |
+| Read page | `browser_snapshot` | Structured text snapshot: title, URL, main text, and numbered controls with refs and masked form values; `delta: true` returns only changes, `region` scopes the main text by CSS selector, `frame` reads one iframe, and `query` locates any element by text/selector/role and returns its ref and selector |
+| Capture viewport | `browser_screenshot` | Captures the controlled tab's visible viewport as PNG or JPEG without masking; requires approval unless unrestricted control is enabled |
+| Click | `browser_click` | Click by ref, number, or selector; `clicks` accepts 1–3 (`clicks: 2` double-clicks); supports mouse buttons and modifiers |
+| Text | `browser_type` | React/Vue-compatible input at a target or the focused element; `replace` clears the field first, `submit` presses Enter, `mode: "insert"` inserts at the caret, and `mode: "keystrokes"` sends per-character key events when developer tools are enabled |
+| Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional target is focused first. `action: down/up` holds a key across calls and `repeat` repeats it |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
-| Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event or a real platform shortcut |
-| Files | `browser_upload` | Attach local files to an `input[type=file]` (Chrome and Edge) |
-| Navigate | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | Navigation inside the controlled tab, or open a URL in a new tab and follow it (`active:false` keeps the current tab in front) |
-| List tabs | `browser_list_tabs` | List accessible tabs with stable IDs, titles, URLs, window/index metadata, and active/controlled state |
-| Follow tab | `browser_follow_tab` | Bind later browser tools to a tab returned by `browser_list_tabs`; it stays in the background unless `activate: true` |
-| Close tab | `browser_close_tab` | Close a tab returned by `browser_list_tabs` |
-| Read region | `browser_get_text` | Lazy-loaded or partial page text |
-| Wait for stability | `browser_wait` | Page-load and render-settle detection |
+| Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event, or as a real platform shortcut with `method: "system"` when developer tools are enabled |
+| Files | `browser_upload` | Attach local files by absolute path to an `input[type=file]` (Chrome and Edge, with developer tools enabled) |
+| Navigate | `browser_navigate` | Navigation inside the controlled tab. `action` is `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload` |
+| Manage tabs | `browser_tabs` | `action=list` returns accessible tabs with stable IDs, titles, URLs, window/index metadata, and active/controlled state. `open` opens an HTTP(S) `url` in a new tab and controls it. `follow` and `close` take a listed `tabId`. `activate` defaults to true for `open` and false for `follow` |
+| Read region | `browser_get_text` | Lazy-loaded or partial page text, optionally scoped by `selector` or `frame` |
+| Wait for stability | `browser_wait` | Page-load and render-settle detection, with an optional extra delay in `ms` |
+| Feishu documents | `browser_feishu` | Opt-in through **Allow Feishu tools**. Reads and writes document Markdown and edits tables |
+| Developer tools | `browser_devtools_*` / `browser_console_*` | Opt-in on Chrome and Edge through **Allow developer tools**. Inspect and edit elements and CSS, run page JavaScript, read console logs, and capture network requests |
 | Send images | `session.prompt` / `session.attachment` | Host-capability-gated image drafts, image-only prompts, and durable history previews |
 | Quote a selection | side panel composer | Text you highlight in the page appears in the composer and is sent with your next message as fenced, attributed page content |
 | Continue generating | side panel | Continue an interrupted response when the host offers it |
 
-Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_follow_tab { activate: true }` brings the controlled page to the front.
+Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. When developer tools are enabled, Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads; `trusted` on `browser_type` and `browser_press` forces native or synthetic input. With automatic page sharing, page actions taken after a snapshot can also return the changes they caused. Screenshots require an active tab in a focused window; `browser_tabs { action: "follow", tabId, activate: true }` brings the controlled page to the front.
 
 ## Detailed installation and usage
 
-Requirements: Node.js `^24.22.3 || >=26.13.1`, Corepack/pnpm, and Chrome/Edge 125+ or Firefox 140+. Windows additionally needs Windows PowerShell 5.1, which ships with Windows, or PowerShell 7+.
+Requirements: Node.js `^24.22.3 || >=26.13.1`, Corepack/pnpm, and Chrome/Edge 125+ or Firefox 140+. macOS and Linux also need `rsync`. Windows additionally needs Windows PowerShell 5.1, which ships with Windows, or PowerShell 7+.
 
 ### Install or update
 
@@ -140,9 +141,11 @@ npx @deepseek-ai/dsh@0.3.0-rc.1 web
 
 Local Chrome and Edge use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM.
 
+On Windows, the installer also registers a native messaging host. Right-click the extension's toolbar icon and choose **Start dsh service** or **Stop dsh service** to control the local service. See [Native service controls](native-host/README.md).
+
 ## Troubleshooting
 
-**Side panel stays "Not connected"**
+**Side panel stays "Disconnected"**
 
 - Make sure DSH is running. After installing or updating, restart DSH and reopen the side panel.
 - To call browser tools while the sidebar is closed, enable **Keep connected in the background** in the extension settings and save. Background connections wait for other browser profiles to release the bridge; **Reconnect** explicitly takes over. See the [connection behavior](extensions/dsh-browser/README.md#install-and-use).
@@ -195,4 +198,4 @@ The project website is a dependency-free static site in `site/` (English at `/`,
 - Page content sharing offers **Share automatically** (default), **Ask every time**, and **Off**.
 - Text snapshots mask password and payment-card values. Screenshots capture visible pixels without masking.
 - Page operations require approval by default. You can trust individual sites or enable **Allow unrestricted browser control**. Developer tools require separate authorization.
-- When you switch tabs, the assistant asks which page to continue working on.
+- When you switch tabs, the assistant asks which page to continue working on. Turning off **Ask when switching tabs** keeps it on its original page.

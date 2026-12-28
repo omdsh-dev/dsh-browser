@@ -4,7 +4,7 @@
 
 dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/ext/bridge`）供浏览器扩展连接，把扩展调用投影到 DSH Typert Remotes，跟随 Session 与 Remote Event 流，并注册用于读取和操作受控标签页、截图、开发者工具的工具集。浏览器保留登录状态，侧栏提供对话界面。
 
-页面快照包含结构化文本、编号控件和遮盖敏感值的表单字段。操作通过元素编号或选择器定位。截图和对话图片使用 DSH 持久附件服务；宿主挂载该服务时，延迟创建的会话会声明图片限制。
+页面快照包含结构化文本、编号控件和遮盖敏感值的表单字段。操作通过 ref、元素编号或 CSS 选择器定位。截图和对话图片使用 DSH 持久附件服务；宿主挂载该服务时，延迟创建的会话会声明图片限制。
 
 ## 配置
 
@@ -64,14 +64,14 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 - 同一时间只有一个活动连接。通过 `/ext/bridge` 认证的新连接会接管连接，并以状态码 `4000` 关闭原连接。`/ext/bridge/idle` 在认证后原子检查连接是否空闲；服务已有使用者时，以状态码 `4003` 关闭申请者的连接，并保留当前连接。
 - 发现信标（固定回环端口上的 `/ext/bridge-config`）给出桥接地址、宿主 pid、启动时间和 `idleClaim: true` 能力标记。它只绑定 `127.0.0.1`，不发送 CORS 响应头；HTTP 请求和 WebSocket 握手均检查 `Host` 请求头，拒绝外部域名和错误端口，防止 DNS rebinding。响应内容不携带 bearer token。宿主绑定非回环地址时，整个信标会被跳过。
 - 桥是 confused-deputy 边界而非通用认证层：不要把 `dsh web --host 0.0.0.0` 暴露在不信任的网络上。
-- 抽取的页面文字会标记为模型的不可信输入。页面读取遵循扩展的询问/自动/关闭策略；状态变更工具必须经过按 origin 的侧边栏决策，没有侧边栏时失败关闭。同源后续操作可只在当前侧栏会话中临时信任，永久信任仍需显式设置。
+- 抽取的页面文字会标记为模型的不可信输入。页面读取遵循扩展的询问/自动/关闭策略；状态变更工具必须经过按 origin 的侧边栏决策。侧边栏关闭时，请求最多等待 60 秒，无人批准则失败关闭。同源后续操作可只在当前侧栏会话中临时信任，永久信任仍需显式设置。
 
 ## 线协议
 
 消息帧是通过 `t` 区分类型的 JSON 对象，定义在 [`protocol.ts`](src/protocol.ts)，通过 workspace 包的 `./src/*` export 与扩展共享。构建后的包提供 `@yuxianglin/dsh-bridge-browser/protocol` 入口，供外部调用方使用。
 
-- 客户端 → 服务端：`hello`（认证+caps）、`rpc`（网关方法透传）、`respond`（按 RPC id 结算宿主交互）、`tool.result`、`pong`。
-- 服务端 → 客户端：`hello.ok`（回显协商后的 caps）、`rpc.result`、`respond.result`（相关联的受理结果或错误）、`event`（由 dsh Remote 流与 waterfall 投影而来的 bridge 内部事件）、`tool.call`、`tool.cancel`、`ping`、`error`。
+- 客户端 → 服务端：`hello`（认证+caps）、`caps.update`（替换已声明的 caps）、`rpc`（网关方法透传）、`respond`（按 RPC id 结算宿主交互）、`tool.result`、`browser.pages.result`、`browser.read.result`、`pong`。
+- 服务端 → 客户端：`hello.ok`（回显协商后的 caps）、`rpc.result`、`respond.result`（相关联的受理结果或错误）、`event`（由 dsh Remote 流与 waterfall 投影而来的 bridge 内部事件）、`tool.call`、`tool.cancel`、`browser.pages`、`browser.read`、`ping`、`error`。
 
 服务端每隔 20 秒发送 `ping`。如果持续 60 秒没有收到 `pong`，下一次心跳检查会终止连接并释放连接位置，让等待中的浏览器能够接入。
 
@@ -82,21 +82,21 @@ dsh 的**浏览器操作桥**挂载经过 token 认证的 WebSocket 通道（`/e
 | 工具 | 用途 |
 |---|---|
 | `browser_snapshot` | 结构化文本快照（标题/URL/正文/清单/表单）。每个控件都有稳定的 ref。`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位元素并给出 ref 和选择器。 |
-| `browser_click` | 按 ref 或 CSS 选择器点击，用 `clicks: 2` 双击。支持鼠标按键和修饰键。 |
-| `browser_type` | 按 ref 或向当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。 |
-| `browser_press` | 单键或组合键（`modifiers`），可选 ref 先聚焦目标，`action: down/up` 跨调用按住，`repeat` 重复。 |
-| `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；把本机文件附加到 file input（系统粘贴与上传在 Chrome 和 Edge 可用）。 |
+| `browser_click` | 按 ref、编号或 CSS 选择器点击。`clicks` 可取 1–3，用 `clicks: 2` 双击。支持鼠标按键和修饰键。 |
+| `browser_type` | 向目标或当前焦点输入文本。`replace` 覆盖原内容，`submit` 在同一次调用中按 Enter。`mode: "insert"` 在光标处插入，`mode: "keystrokes"` 需开启开发者工具。 |
+| `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦，`action: down/up` 跨调用按住，`repeat` 重复。 |
+| `browser_clipboard` / `browser_upload` | 写入/粘贴文本与富文本；按绝对路径把本机文件附加到 file input。系统粘贴（`method: "system"`）和上传需要在 Chrome 或 Edge 上开启开发者工具。 |
 | `browser_scroll` | 滚动页面或 `frame` 指定的 iframe。 |
-| `browser_screenshot` | 截取当前可见区域，画面中的字段不会被遮盖。 |
+| `browser_screenshot` | 以 PNG 或 JPEG 截取当前可见区域，画面中的字段不会被遮盖。除非启用了完全控制，否则需要审批。 |
 | `browser_navigate` | `action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload`。 |
 | `browser_tabs` | `action=list` 列出标签页。`open` 用 `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭。 |
-| `browser_get_text` / `browser_wait` | 读区域文本 / 稳定检测。 |
+| `browser_get_text` / `browser_wait` | 读取页面文本，可用 `selector` 或 `frame` 限定范围 / 等待页面稳定，可用 `ms` 追加等待时间。 |
 
-点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
+点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。开启开发者工具后，Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传；`browser_type` 和 `browser_press` 的 `trusted` 参数可强制使用原生或合成输入。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
 
 ### 飞书工具（需显式开启）
 
-`browser_feishu` 只在已连接的扩展声明 `feishu` 能力时注册。扩展仅在**允许飞书工具**开启时声明这个工具。该开关关闭时，模型看不到它，旧调用也会直接拒绝。打开开关后扩展会重连，宿主再注册它。`action=read` 和 `action=write` 读写文档。表格动作为 `read_table`、`set_cell`、`insert_row`、`insert_column`、`delete_row`、`delete_column`。
+`browser_feishu` 只在已连接的扩展声明 `feishu` 能力时注册。扩展仅在**允许飞书工具**开启时声明这个工具。该开关关闭时，模型看不到它，旧调用也会直接拒绝。保存开关后，扩展通过当前连接更新已声明的能力，宿主随之注册或移除它。`action=read` 和 `action=write` 读写文档。表格动作为 `read_table`、`set_cell`、`insert_row`、`insert_column`、`delete_row`、`delete_column`。
 
 ### 开发者工具（高权限）
 

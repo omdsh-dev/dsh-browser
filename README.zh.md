@@ -51,28 +51,29 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 
 | 能力 | 工具 | 说明 |
 |---|---|---|
-| 读取页面 | `browser_snapshot` | 结构化文本快照：标题/URL/正文/带 ref 的编号交互清单/表单字段（敏感值掩码）；`delta: true` 只返回变化，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位任意元素并给出 ref 和选择器 |
-| 点击 | `browser_click` | 按 ref 或选择器点击、双击；支持鼠标按键和修饰键 |
-| 文本 | `browser_type` | 输入文本（React/Vue 受控组件兼容），`replace` 清空重填；`mode` 可选插入或逐键输入（自动补全类字段） |
-| 按键 | `browser_press` | 单键或组合键（`modifiers`），`action: down/up` 跨调用按住，`repeat` 重复 |
+| 读取页面 | `browser_snapshot` | 结构化文本快照：标题/URL/正文/带 ref 的编号交互清单和表单值（敏感值掩码）；`delta: true` 只返回变化，`region` 用 CSS 选择器限定正文范围，`frame` 单读一个 iframe，`query` 按文本/选择器/角色定位任意元素并给出 ref 和选择器 |
+| 截取可视区域 | `browser_screenshot` | 以 PNG 或 JPEG 截取受控标签页的可视区域，不遮盖字段；除非启用了完全控制，否则需要审批 |
+| 点击 | `browser_click` | 按 ref、编号或选择器点击；`clicks` 可取 1–3（`clicks: 2` 为双击）；支持鼠标按键和修饰键 |
+| 文本 | `browser_type` | 向目标或当前焦点输入文本（React/Vue 受控组件兼容）；`replace` 清空重填，`submit` 随后按下 Enter，`mode: "insert"` 在光标处插入，开启开发者工具后可用 `mode: "keystrokes"` 逐键输入 |
+| 按键 | `browser_press` | 单键或组合键（`modifiers`），可选目标会先聚焦；`action: down/up` 跨调用按住，`repeat` 重复 |
 | 滚动 | `browser_scroll` | 向上、向下滚动页面或指定 iframe，或滚动到顶部、底部 |
-| 剪贴板 | `browser_clipboard` | `write` 写入系统剪贴板（文本/HTML）；`paste` 以粘贴事件或真实快捷键粘贴到页面 |
-| 文件 | `browser_upload` | 把本机文件附加到 `input[type=file]`（Chrome、Edge） |
-| 页面导航 | `browser_navigate` / `browser_open_tab` / `browser_back` / `browser_forward` / `browser_reload` | 受控标签页内导航，或新开标签页并跟随（`active:false` 时保持当前页在前台） |
-| 列出标签页 | `browser_list_tabs` | 列出可访问标签页的稳定 ID、标题、URL、窗口/顺序以及活动/受控状态 |
-| 跟随标签页 | `browser_follow_tab` | 将后续浏览器工具绑定到 `browser_list_tabs` 返回的标签页；默认不激活，`activate: true` 才切到前台 |
-| 关闭标签页 | `browser_close_tab` | 关闭 `browser_list_tabs` 返回的标签页 |
-| 读取区域 | `browser_get_text` | 懒加载内容 / 局部文本 |
-| 等待稳定 | `browser_wait` | 页面加载与渲染稳定检测 |
+| 剪贴板 | `browser_clipboard` | `write` 写入系统剪贴板（文本/HTML）；`paste` 以粘贴事件粘贴到页面，开启开发者工具后可用 `method: "system"` 发送真实快捷键 |
+| 文件 | `browser_upload` | 按绝对路径把本机文件附加到 `input[type=file]`（Chrome、Edge，需开启开发者工具） |
+| 页面导航 | `browser_navigate` | 受控标签页内导航。`action` 可选 `goto`（默认，需要 HTTP(S) `url`）、`back`、`forward`、`reload` |
+| 管理标签页 | `browser_tabs` | `action=list` 列出可访问标签页的稳定 ID、标题、URL、窗口/顺序以及活动/受控状态。`open` 用 HTTP(S) `url` 新建并控制标签页。`follow` 和 `close` 需传入列表中的 `tabId`。`activate` 在新建时默认开启，跟随时默认关闭 |
+| 读取区域 | `browser_get_text` | 懒加载内容 / 局部文本，可用 `selector` 或 `frame` 限定范围 |
+| 等待稳定 | `browser_wait` | 页面加载与渲染稳定检测，可用 `ms` 追加等待时间 |
+| 飞书文档 | `browser_feishu` | 需开启**允许飞书工具**。按 Markdown 读写文档，并编辑表格 |
+| 开发者工具 | `browser_devtools_*` / `browser_console_*` | Chrome 和 Edge 上需开启**允许开发者工具**。查看和修改元素与 CSS、执行页面 JavaScript、读取控制台日志和抓取网络请求 |
 | 发送图片 | `session.prompt` / `session.attachment` | 按宿主能力启用图片草稿、纯图片消息和持久历史预览 |
 | 引用选中内容 | 侧栏输入框 | 在页面里划选的文字会出现在输入框，随下一条消息一起发送，并带上来源与不可信内容边界 |
-| 继续生成 | 侧栏 | 请求失败后，点击出现的“继续生成”按钮继续对话 |
+| 继续生成 | 侧栏 | 宿主允许时，继续生成被中断的回复 |
 
-点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_follow_tab { activate: true }` 将页面切到前台。
+点击、文本输入和滚动操作在指定文档中执行，支持跨域 iframe。开启开发者工具后，Chrome 和 Edge 通过调试器执行原生键盘事件、光标位置插入、系统粘贴和文件上传；`browser_type` 和 `browser_press` 的 `trusted` 参数可强制使用原生或合成输入。自动共享页面内容时，快照之后的页面操作还可以附带返回它们引起的变化。截图要求受控标签页处于活动状态且窗口聚焦，可以使用 `browser_tabs { action: "follow", tabId, activate: true }` 将页面切到前台。
 
 ## 详细安装与使用
 
-前置要求：Node.js `^24.22.3 || >=26.13.1`、Corepack/pnpm，以及 Chrome/Edge 125+ 或 Firefox 140+。Windows 还需要系统自带的 Windows PowerShell 5.1，或 PowerShell 7+。
+前置要求：Node.js `^24.22.3 || >=26.13.1`、Corepack/pnpm，以及 Chrome/Edge 125+ 或 Firefox 140+。macOS 和 Linux 还需要 `rsync`。Windows 还需要系统自带的 Windows PowerShell 5.1，或 PowerShell 7+。
 
 ### 安装或更新
 
@@ -140,13 +141,14 @@ npx @deepseek-ai/dsh@0.3.0-rc.1 web
 
 Chrome 和 Edge 本机使用无需配置；Firefox 需要填写上述本地桥 token。打开页面，点击 DeepSeek 鲸鱼图标，等待侧边栏显示**已连接**。已有 HTTP(S) 标签页会在第一次操作时自动加载。在浏览器受保护页面和扩展商店中，模型可以读取标签页元数据，并通过浏览器级能力导航到 HTTP(S)、后退、前进和刷新，但不能读取或操作受保护页面的 DOM。
 
-如果需要在侧边栏关闭时直接从 DSH 调用浏览器工具，请在扩展设置中开启**保持后台连接**并保存。后台连接会等待其他浏览器 Profile 释放连接；点击**重新连接**可以主动接管。详细行为见[连接说明](extensions/dsh-browser/README.zh.md#安装与使用)。
+在 Windows 上，安装器还会注册原生消息宿主。右键点击扩展的工具栏图标，选择**启动 dsh 服务**或**停止 dsh 服务**即可控制本地服务。详见[原生服务控制](native-host/README.md)。
 
 ## 故障排查
 
 **侧边栏一直显示「未连接」**
 
 - 确认 DSH 正在运行。安装或更新后，重启 DSH 并重新打开侧栏。
+- 如果需要在侧边栏关闭时直接从 DSH 调用浏览器工具，请在扩展设置中开启**保持后台连接**并保存。后台连接会等待其他浏览器 Profile 释放连接；点击**重新连接**可以主动接管。详细行为见[连接说明](extensions/dsh-browser/README.zh.md#安装与使用)。
 - 打开**设置 → 自动检测**，选择需要连接的 DSH 实例。
 - 使用 Firefox 时，在设置中填写 `~/.dsh/ext-bridge-token` 中的 token。
 - 连接远程 DSH 时，通过 SSH 将远程回环桥接端口转发到本机相同端口，然后在设置中填写本地转发地址和桥接 token。例如，将远程 `43189` 端口转发到本机 `43189`，使用 `ws://127.0.0.1:43189/ext/bridge`。
@@ -196,4 +198,4 @@ pnpm --filter dsh-browser-extension run test
 - 页面内容共享可以选择**自动共享**（默认）、**每次询问**或**关闭**。
 - 文本快照会遮盖密码和卡号值；截图保留可见像素，不会遮盖字段。
 - 页面操作默认需要审批。你可以信任指定网站，或开启**允许模型完全控制浏览器**。开发者工具需要单独授权。
-- 切换标签页后，助手会询问接下来操作哪个页面。
+- 切换标签页后，助手会询问接下来操作哪个页面。关闭**切换标签页时询问**后，助手会留在原页面。
