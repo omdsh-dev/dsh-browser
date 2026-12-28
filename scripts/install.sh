@@ -214,6 +214,7 @@ cleanup_bootstrap() {
 
 bootstrap_remote_install() {
   local archive
+  local commit
   local source_dir
   local temp_base="${TMPDIR:-/tmp}"
 
@@ -243,7 +244,10 @@ bootstrap_remote_install() {
     "The download is incomplete; the existing installation was not changed."
 
   mkdir -p "$MANAGED_ROOT"
-  touch "$MANAGED_MARKER"
+  # GitHub archives record their commit in the tar global header.
+  commit="$(gzip -dc "$archive" 2>/dev/null | head -c 1024 | LC_ALL=C tr -c '[:print:]' '\n' \
+    | sed -n 's/^[0-9][0-9]* comment=\([0-9a-f]\{40\}\)$/\1/p' || true)"
+  printf '%s\n' "$commit" > "$MANAGED_MARKER"
   rsync -a --delete-after \
     --exclude 'node_modules/' \
     --exclude '.managed-by-install-sh' \
@@ -321,7 +325,7 @@ else
   INSTALL_MODE="checkout"
 fi
 node "$ROOT/scripts/write-install-info.mjs" \
-  "$DIST_DIR/install-info.json" "$INSTALL_MODE" "$ROOT" "$DSH_HOME_DIR" "$BROWSER_ID" "$BROWSER_PATH"
+  "$DIST_DIR/install-info.json" "$INSTALL_MODE" "$ROOT" "$DSH_HOME_DIR" "$BROWSER_ID" "$BROWSER_PATH" "$REPOSITORY" "$REMOTE_REF"
 if copy_to_clipboard "$DIST_DIR"; then
   CLIPBOARD_READY=1
 else

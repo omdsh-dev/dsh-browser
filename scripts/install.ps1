@@ -409,6 +409,25 @@ function Install-NativeMessagingHost {
   return $true
 }
 
+function Get-ArchiveCommit([string]$Archive) {
+  # GitHub zip archives store their commit as the trailing archive comment.
+  $stream = [System.IO.File]::OpenRead($Archive)
+  try {
+    if ($stream.Length -lt 62) { return '' }
+    $tail = New-Object byte[] 62
+    [void]$stream.Seek(-62, [System.IO.SeekOrigin]::End)
+    [void]$stream.Read($tail, 0, 62)
+    $signature = [System.BitConverter]::ToUInt32($tail, 0)
+    $commentLength = [System.BitConverter]::ToUInt16($tail, 20)
+    if ($signature -ne 0x06054b50 -or $commentLength -ne 40) { return '' }
+    $commit = [System.Text.Encoding]::ASCII.GetString($tail, 22, 40)
+    if ($commit -cmatch '^[0-9a-f]{40}$') { return $commit }
+    return ''
+  } finally {
+    $stream.Dispose()
+  }
+}
+
 function Install-RemoteWorkspace {
   Assert-Command 'Expand-Archive' "当前 PowerShell 缺少 Expand-Archive；请升级到 PowerShell 5.1 或更高版本。" "This PowerShell has no Expand-Archive; upgrade to PowerShell 5.1 or newer."
 
@@ -438,6 +457,7 @@ function Install-RemoteWorkspace {
     $expanded = Join-Path $bootstrap 'source'
     Invoke-WebRequest -Uri $ArchiveUrl -OutFile $archive -UseBasicParsing
     Expand-Archive -LiteralPath $archive -DestinationPath $expanded -Force
+    $commit = Get-ArchiveCommit $archive
 
     $extracted = @(Get-ChildItem -LiteralPath $expanded -Directory)
     if ($extracted.Count -ne 1 -or -not (Test-Workspace $extracted[0].FullName)) {
@@ -446,6 +466,7 @@ function Install-RemoteWorkspace {
 
     New-Item -ItemType Directory -Path $ManagedRoot -Force | Out-Null
     New-Item -ItemType File -Path $ManagedMarker -Force | Out-Null
+    if ($commit) { [System.IO.File]::WriteAllText($ManagedMarker, $commit) }
     Sync-Directory -Source $extracted[0].FullName -Destination $ManagedRoot `
       -ExcludeName @('node_modules', '.managed-by-install-sh')
   } finally {
@@ -561,7 +582,7 @@ Sync-Directory -Source (Join-Path $Ext 'dist') -Destination $DistDir
 
 $InstallMode = if (Test-Path -LiteralPath (Join-Path $Root '.managed-by-install-sh') -PathType Leaf) { 'managed' } else { 'checkout' }
 & node (Join-Path $Root 'scripts\write-install-info.mjs') `
-  (Join-Path $DistDir 'install-info.json') $InstallMode $Root $DshHomeDir $Browser.id $Browser.path
+  (Join-Path $DistDir 'install-info.json') $InstallMode $Root $DshHomeDir $Browser.id $Browser.path $Repository $RemoteRef
 if ($LASTEXITCODE -ne 0) { Stop-Install '写入安装信息失败。' 'Writing install metadata failed.' }
 
 Write-Step 5 "安装原生消息宿主" "Install the native messaging host"

@@ -80,6 +80,8 @@ Playwright / 扩展的配对耗时比为 **1.24**（95% CI **1.16–1.34**）：
 
 运行[快速安装命令](#快速安装)即可安装或更新。安装器会在所选浏览器中打开 `edge://extensions` 或 `chrome://extensions`；首次安装时加载 `~/.dsh/browser-extension` 目录，更新后点击**重新加载**。如果 dsh 已在运行，请重启。
 
+如需查看是否有新版本，在 dsh 插件管理器中打开**浏览器桥接**插件并点击**检查更新**。快速安装器会记录下载的提交，检查时将该提交与 GitHub 上的 `main` 分支比较。
+
 安装器会在 Windows、macOS 和 Linux 上检测 Chrome、Edge、Chromium。检测到多个浏览器时，会请你选择，并保存选择供后续更新使用。非交互安装遇到多个浏览器时，需要设置 `DSH_BROWSER=edge`、`chrome` 或 `chromium`。指定 Edge 的方法：
 
 - macOS/Linux：在快速安装命令的 `bash` 前添加 `DSH_BROWSER=edge`（`curl … | DSH_BROWSER=edge bash`）；源码目录中可以运行 `DSH_BROWSER=edge ./scripts/install.sh`。

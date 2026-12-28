@@ -54,6 +54,7 @@ import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace } from './session-workspace.ts'
 import { purgeSessionFiles, type SessionPurgeDeps } from './session-purge.ts'
 import { resolveToken } from './token.ts'
+import { BRIDGE_UPDATE_CHECK_PATH, checkForUpdate } from './update-check.ts'
 import {
   createRemoteHostApi,
   type HostConnectionLike,
@@ -355,6 +356,32 @@ async function mountBridge(
     },
   }
   ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: BRIDGE_UPDATE_CHECK_PATH,
+    auth: 'anonymous',
+    handler: (req, res) => {
+      if (req.method !== 'GET') {
+        res.writeHead(405)
+        res.end()
+        return
+      }
+      if (!isSameOriginLoopbackRequest(req)) {
+        res.writeHead(403)
+        res.end()
+        return
+      }
+      void checkForUpdate().then((result) => {
+        if (res.writableEnded || res.destroyed) return
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        res.end(JSON.stringify(result))
+      }, () => {
+        if (res.writableEnded || res.destroyed) return
+        res.writeHead(500)
+        res.end()
+      })
+    },
+  }), 'bridge-browser: /ext/bridge-update-check route')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: BRIDGE_BROWSER_PAGES_PATH,

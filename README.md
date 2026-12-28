@@ -80,6 +80,8 @@ Requirements: Node.js `^24.22.3 || >=26.13.1`, Corepack/pnpm, and Chrome/Edge 12
 
 Run the [quick install command](#quick-install) to install or update. The installer opens `edge://extensions` or `chrome://extensions` in your selected browser; load `~/.dsh/browser-extension` as an unpacked extension the first time, or click **Reload** after an update. Restart dsh if it is already running.
 
+To see whether a newer version is available, open the **Browser Bridge** plugin in the dsh plugin manager and click **Check for updates**. The quick installer records the commit it downloaded, and this check compares that commit with the `main` branch on GitHub.
+
 The installer detects Chrome, Edge, and Chromium on Windows, macOS, and Linux. When several are installed, it asks you to choose and remembers that browser for updates. Noninteractive installations must set `DSH_BROWSER=edge`, `chrome`, or `chromium` when several browsers are available. To select Edge explicitly:
 
 - macOS/Linux: append `DSH_BROWSER=edge` before `bash` in the quick install command (`curl … | DSH_BROWSER=edge bash`), or run `DSH_BROWSER=edge ./scripts/install.sh` from a checkout.
