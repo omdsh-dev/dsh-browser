@@ -258,6 +258,31 @@ async function connectReady(port: number): Promise<Awaited<ReturnType<typeof con
 }
 
 describe('real Loader composition', () => {
+  it('keeps a composer page read alive after the POST body ends', async () => {
+    const { ctx, port } = await loadComposition()
+    const web = ctx.get('webServer') as typeof WebServer.prototype
+    const client = await connectReady(port)
+    const body = { sessionId: 'composer-session', tabId: 7 }
+    client.ws.on('message', (data) => {
+      const frame = JSON.parse(data.toString()) as BridgeFrame
+      if (frame.t === 'browser.read') send(client.ws, { t: 'browser.read.result', id: frame.id, ok: true })
+    })
+    try {
+      const response = await fetch(`http://127.0.0.1:${web.port}/ext/browser-read`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(3_000),
+      })
+      expect(await response.json()).toEqual({ ok: true })
+      expect(response.status).toBe(200)
+      expect(client.frames.find(frame => frame.t === 'browser.read')).toMatchObject(body)
+    } finally {
+      client.ws.close()
+      await client.closed
+    }
+  })
+
   it.each(['native', 'migrated'] as const)('supersedes a %s followed page through the durable inbox without waking an idle Agent', async (snapshotKind) => {
     const { ctx, port } = await loadComposition()
     const client = await connectReady(port)
