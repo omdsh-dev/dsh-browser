@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 The **browser-operation bridge** for dsh mounts a token-authenticated WebSocket carrier (`/ext/bridge`) for the browser extension, projects its calls onto DSH Typert Remotes, follows Session and Remote Event streams, and registers tools for reading and operating the controlled tab, capturing screenshots, and using developer tools. The browser retains its login state, and the side panel provides the conversation UI.
 
-Page snapshots contain structured text with numbered controls and masked form fields. Actions target element numbers or selectors. Screenshots and chat images use DSH's durable attachment service; deferred sessions expose image limits when the host mounts that service.
+Page snapshots contain structured text with numbered controls and masked form fields. Actions target refs, element numbers, or CSS selectors. Screenshots and chat images use DSH's durable attachment service; deferred sessions expose image limits when the host mounts that service.
 
 ## Config
 
@@ -82,14 +82,14 @@ permission switch and answers `provisional-session` for everything else.
 - One active connection at a time. An authenticated `/ext/bridge` connection replaces the previous owner with close code `4000`. `/ext/bridge/idle` atomically accepts an authenticated connection only when the bridge is idle; an occupied bridge closes the applicant with `4003` and preserves its current owner.
 - The discovery beacon (`/ext/bridge-config` on a fixed loopback port) names the bridge URL, host pid, start time, and `idleClaim: true` capability. It binds `127.0.0.1`, sends no CORS headers, and checks the `Host` header on HTTP requests and WebSocket upgrades, rejecting foreign names and incorrect ports to prevent DNS rebinding. Responses never contain the bearer token. The beacon is skipped when the host binds a non-loopback interface.
 - The bridge is a confused-deputy boundary, not a general auth layer: never expose `dsh web --host 0.0.0.0` on untrusted networks.
-- Extracted page text is marked as untrusted model input. Page reads honor the extension's ask/auto/off policy, while state-changing tools require an origin-scoped side-panel decision and fail closed without a panel. Same-origin repetition can be trusted for the current panel session; permanent trust remains an explicit setting.
+- Extracted page text is marked as untrusted model input. Page reads honor the extension's ask/auto/off policy, while state-changing tools require an origin-scoped side-panel decision. A request made while the panel is closed waits up to 60 seconds and fails closed if nobody approves it. Same-origin repetition can be trusted for the current panel session; permanent trust remains an explicit setting.
 
 ## Wire protocol
 
 Frames are JSON objects discriminated by `t`, defined in [`protocol.ts`](src/protocol.ts) and shared with the extension through the workspace package's `./src/*` export. The built package exposes `@yuxianglin/dsh-bridge-browser/protocol` for external consumers.
 
-- Client → server: `hello` (auth + caps), `rpc` (gateway method passthrough), `respond` (resolve a host interaction by its RPC id), `tool.result`, `pong`.
-- Server → client: `hello.ok` (echoes negotiated caps), `rpc.result`, `respond.result` (correlated acceptance or error), `event` (bridge-owned projection of dsh Remote streams and waterfalls), `tool.call`, `tool.cancel`, `ping`, `error`.
+- Client → server: `hello` (auth + caps), `caps.update` (replace advertised caps), `rpc` (gateway method passthrough), `respond` (resolve a host interaction by its RPC id), `tool.result`, `browser.pages.result`, `browser.read.result`, `pong`.
+- Server → client: `hello.ok` (echoes negotiated caps), `rpc.result`, `respond.result` (correlated acceptance or error), `event` (bridge-owned projection of dsh Remote streams and waterfalls), `tool.call`, `tool.cancel`, `browser.pages`, `browser.read`, `ping`, `error`.
 
 The server sends `ping` every 20 seconds. If no `pong` arrives for 60 seconds, the next heartbeat check terminates the connection and releases its slot for waiting browsers.
 
@@ -100,21 +100,21 @@ Each `respond` carries a globally unique transport id as well as the host intera
 | Tool | Purpose |
 |---|---|
 | `browser_snapshot` | Structured text snapshot (title/URL/main/inventory/forms). Each control has a stable ref. `delta: true` returns only changes, `region` scopes content by CSS selector, `frame` reads one iframe, and `query` locates elements by text/selector/role and returns their refs and selectors. |
-| `browser_click` | Click by ref or CSS selector. Use `clicks: 2` for a double-click. Supports mouse buttons and modifiers. |
-| `browser_type` | Type at a ref or focus. Use `replace` to overwrite and `submit` to press Enter in the same call. `mode: "insert"` inserts at the caret. `mode: "keystrokes"` requires developer tools. |
-| `browser_press` | Single keys or chords (`modifiers`), an optional ref to focus first, `action: down/up` to hold a key across calls, `repeat` to repeat. |
-| `browser_clipboard` / `browser_upload` | Write/paste text and rich HTML; attach local files to a file input (Chrome and Edge for system paste and upload). |
+| `browser_click` | Click by ref, number, or CSS selector. `clicks` accepts 1–3; use `clicks: 2` for a double-click. Supports mouse buttons and modifiers. |
+| `browser_type` | Type at a target or focus. Use `replace` to overwrite and `submit` to press Enter in the same call. `mode: "insert"` inserts at the caret. `mode: "keystrokes"` requires developer tools. |
+| `browser_press` | Single keys or chords (`modifiers`), an optional target to focus first, `action: down/up` to hold a key across calls, `repeat` to repeat. |
+| `browser_clipboard` / `browser_upload` | Write/paste text and rich HTML; attach local files by absolute path to a file input. System paste (`method: "system"`) and upload require developer tools on Chrome or Edge. |
 | `browser_scroll` | Scroll the page or the iframe identified by `frame`. |
-| `browser_screenshot` | Capture the visible viewport. Fields remain visible. |
+| `browser_screenshot` | Capture the visible viewport as PNG or JPEG. Fields remain visible. Requires approval unless unrestricted control is enabled. |
 | `browser_navigate` | Use `action` to choose `goto` (default, requires an HTTP(S) `url`), `back`, `forward`, or `reload`. |
 | `browser_tabs` | Use `action=list` for tab IDs, `open` with a `url` to open and control a tab, or `follow` / `close` with a listed `tabId`. Focus via `activate` defaults to true for open, false for follow. |
-| `browser_get_text` / `browser_wait` | Read regions / settle detection. |
+| `browser_get_text` / `browser_wait` | Read page text, optionally scoped by `selector` or `frame` / wait for the page to settle, with an optional extra delay in `ms`. |
 
-Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads. Screenshots require an active tab in a focused window; `browser_tabs { action: "follow", tabId, activate: true }` brings the controlled page to the front.
+Clicks, text entry, and scrolling run in the selected document, including cross-origin iframes. When developer tools are enabled, Chrome and Edge use their debugger for native keyboard events, caret insertion, system paste, and file uploads; `trusted` on `browser_type` and `browser_press` forces native or synthetic input. Screenshots require an active tab in a focused window; `browser_tabs { action: "follow", tabId, activate: true }` brings the controlled page to the front.
 
 ### Feishu tools (opt-in)
 
-`browser_feishu` is registered only while the connected extension advertises the `feishu` capability. The extension advertises that tool only while **Allow Feishu tools** is on. While the switch is off, the model is not offered this tool, and a leftover call is refused. Turning the switch on reconnects so the host can register it. `action=read` and `action=write` cover the document. Table actions are `read_table`, `set_cell`, `insert_row`, `insert_column`, `delete_row`, and `delete_column`.
+`browser_feishu` is registered only while the connected extension advertises the `feishu` capability. The extension advertises that tool only while **Allow Feishu tools** is on. While the switch is off, the model is not offered this tool, and a leftover call is refused. Saving the switch updates the advertised capabilities over the current connection, so the host registers or removes it. `action=read` and `action=write` cover the document. Table actions are `read_table`, `set_cell`, `insert_row`, `insert_column`, `delete_row`, and `delete_column`.
 
 ### Developer tools (high privilege)
 
