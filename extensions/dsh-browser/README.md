@@ -53,7 +53,7 @@ For extension development, load `extensions/dsh-browser/dist/` from `chrome://ex
 
 See the root README for [installation, updates, startup, and uninstall](../../README.md#detailed-installation-and-usage).
 
-The side panel follows your system's light or dark appearance and updates when it changes.
+The side panel follows your system's light or dark appearance and updates when it changes. Settings fields show their help text below the title, so both stay readable in a narrow sidebar or with larger text.
 
 Open the sidebar to establish the default on-demand connection. An established connection can remain available after the sidebar closes; a disconnected connection needs the sidebar to reconnect.
 

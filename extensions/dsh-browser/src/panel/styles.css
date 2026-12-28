@@ -2539,7 +2539,8 @@ textarea:focus-visible {
 .settings label {
   display: grid;
   min-width: 0;
-  grid-template-columns: 1fr auto;
+  /* Stack the title above its help so neither squeezes the other. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px 10px;
   padding: 13px;
   border-bottom: 1px solid var(--line);
@@ -2550,6 +2551,8 @@ textarea:focus-visible {
 }
 
 .settings label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font-size: calc(12px * var(--ui-scale));
   font-weight: 680;
@@ -2557,10 +2560,11 @@ textarea:focus-visible {
 }
 
 .settings label > small {
+  min-width: 0;
   color: var(--faint);
   font-size: calc(9.5px * var(--ui-scale));
-  line-height: 1.4;
-  text-align: right;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 /* Discovery: manual detection button plus the instance picker it fills. */

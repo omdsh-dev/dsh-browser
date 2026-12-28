@@ -142,7 +142,7 @@ From a source checkout, run `pnpm start` in the repository root. The public runt
 npx @deepseek-ai/dsh@0.4.0-rc.1 web
 ```
 
-Local Chrome and Edge use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM.
+Local Chrome and Edge use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM. Use **Text size** in the extension settings to scale the side panel text; settings fields keep their help text below the title at every size.
 
 On Windows, the installer also registers a native messaging host. Right-click the extension's toolbar icon and choose **Start dsh service** or **Stop dsh service** to control the local service. See [Native service controls](native-host/README.md).
 
