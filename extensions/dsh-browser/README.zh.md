@@ -107,4 +107,4 @@ Chrome 和 Edge 使用 `sidePanel`，Firefox 使用 `sidebar_action`。各版本
 - 标签页绑定属于整个扩展连接，而不是单个对话会话。
 - 可访问的跨源 iframe 会进入快照，并通过稳定的 `(frame, index)` 地址执行操作；受保护或已销毁的 frame 会标记为不可访问，不影响整页快照。
 - 令牌无自动轮换。
-- `browser_press` 的合成按键不触发浏览器原生默认行为，例如 Tab 焦点移动、方向键滚动或 Enter 激活。Chrome 和 Edge 的真实输入通道支持这些操作；Firefox 使用合成输入。
+- `browser_press` 的合成按键不触发浏览器原生默认行为，例如 Tab 焦点移动、方向键滚动或 Enter 激活。Chrome 和 Edge 的真实输入通道支持这些操作；Firefox 使用合成输入。例外是表单输入框上的合成 Enter：只要页面没有取消 keydown，就会派发一次 `submit` 事件。

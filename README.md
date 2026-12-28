@@ -55,7 +55,7 @@ The paired Playwright / extension duration ratio was **1.24** (95% CI **1.16–1
 | Capture viewport | `browser_screenshot` | Captures the controlled tab's visible viewport as PNG or JPEG without masking; requires approval unless unrestricted control is enabled |
 | Click | `browser_click` | Click by ref, number, or selector; `clicks` accepts 1–3 (`clicks: 2` double-clicks); supports mouse buttons and modifiers |
 | Text | `browser_type` | React/Vue-compatible input at a target or the focused element; `replace` clears the field first, `submit` presses Enter, `mode: "insert"` inserts at the caret, and `mode: "keystrokes"` sends per-character key events when developer tools are enabled |
-| Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional target is focused first. `action: down/up` holds a key across calls and `repeat` repeats it |
+| Press keys | `browser_press` | Single keys or chords (`modifiers`); an optional target is focused first. `action: down/up` holds a key across calls and `repeat` repeats it. Synthetic Enter submits the input's form only when the page does not cancel the key |
 | Scroll | `browser_scroll` | Scroll the page or selected iframe up, down, to the top, or to the bottom |
 | Clipboard | `browser_clipboard` | `write` puts text/HTML on the system clipboard; `paste` delivers it as a paste event, or as a real platform shortcut with `method: "system"` when developer tools are enabled |
 | Files | `browser_upload` | Attach local files by absolute path to an `input[type=file]` (Chrome and Edge, with developer tools enabled) |

@@ -135,4 +135,4 @@ Chrome and Edge use `sidePanel`; Firefox uses `sidebar_action`. All builds reque
 - Tab affinity is global to that extension connection rather than per chat session.
 - Accessible cross-origin iframes are snapshotted and operated with stable `(frame, index)` addresses. Restricted or short-lived frames are reported as unavailable without failing the whole page snapshot.
 - No automatic token rotation.
-- Synthetic `browser_press` events do not trigger browser-native default actions such as Tab focus movement, arrow-key scrolling, or Enter activation. The Chrome/Edge trusted input channel supports these actions; Firefox uses synthetic input.
+- Synthetic `browser_press` events do not trigger browser-native default actions such as Tab focus movement, arrow-key scrolling, or Enter activation. The Chrome/Edge trusted input channel supports these actions; Firefox uses synthetic input. As an exception, synthetic Enter on a form input dispatches one `submit` event unless the page cancels the keydown.

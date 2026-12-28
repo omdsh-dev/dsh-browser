@@ -597,8 +597,8 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
     throw new ActionError('action-failed', `Element ${label} is not editable (${el.tagName.toLowerCase()}).`)
   }
   if (args.submit === true && el instanceof HTMLElement) {
-    await dispatchPageVisibleKey(el, 'Enter')
-    if (el instanceof HTMLInputElement && el.form !== null) {
+    const accepted = await dispatchPageVisibleKey(el, 'Enter')
+    if (accepted && el instanceof HTMLInputElement && el.form !== null) {
       el.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     }
   }
@@ -636,10 +636,12 @@ async function pressAction(args: Record<string, unknown>, ctx: ActionContext): P
   const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
   const keydown = action !== 'up'
   const keyup = action !== 'down'
+  let accepted = false
   for (let count = 0; count < repeat; count += 1) {
-    await dispatchPageVisibleKey(target, key, { modifiers, keydown, keyup })
+    if (await dispatchPageVisibleKey(target, key, { modifiers, keydown, keyup })) accepted = true
   }
-  if (key === 'Enter' && action !== 'up' && target instanceof HTMLInputElement && target.form !== null) {
+  // A page that cancels Enter has handled it; do not submit the form behind its back.
+  if (accepted && key === 'Enter' && keydown && target instanceof HTMLInputElement && target.form !== null) {
     target.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   }
   const chord = modifiers.length === 0 ? key : `${modifiers.join('+')}+${key}`
