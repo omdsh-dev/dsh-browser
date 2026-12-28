@@ -48,6 +48,21 @@ describe('discoverHost', () => {
     expect(found.baseUrl).toBe('http://127.0.0.1:56751')
   })
 
+  it('skips a beacon that advertises no host origin', async () => {
+    const fetchImpl: typeof fetch = (input) => Promise.resolve(new Response(JSON.stringify(
+      String(input).includes(':43189')
+        ? { wsUrl: 'ws://127.0.0.1:43189/ext/bridge', beacon: true }
+        : { wsUrl: 'ws://127.0.0.1:43190/ext/bridge', beacon: true, httpOrigin: 'http://[::1]:56751' },
+    ), { status: 200 }))
+    const found = await discoverHost({
+      ports: [43189, 43190],
+      fetchImpl,
+      readToken: () => Promise.resolve('tok'),
+      probeTimeoutMs: 50,
+    })
+    expect(found.baseUrl).toBe('http://[::1]:56751')
+  })
+
   it('rejects a non-loopback base URL', () => {
     expect(() => { requireLoopbackOrigin('http://10.0.0.4:3080') }).toThrow(/loopback/)
   })

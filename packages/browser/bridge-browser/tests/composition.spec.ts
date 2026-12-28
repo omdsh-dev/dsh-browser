@@ -411,9 +411,18 @@ describe('real Loader composition', () => {
     // Zero-config discovery endpoint answers with the bridge WebSocket URL.
     const configResponse = await fetch(`http://127.0.0.1:${port}/ext/bridge-config`)
     expect(configResponse.status).toBe(200)
-    const config = await configResponse.json() as { wsUrl?: unknown }
+    const config = await configResponse.json() as { wsUrl?: unknown; httpOrigin?: unknown }
     expect(typeof config.wsUrl).toBe('string')
     expect(config.wsUrl).toBe(`ws://127.0.0.1:${port}/ext/bridge`)
+    const web = ctx.get('webServer') as typeof WebServer.prototype
+    expect(config.httpOrigin).toBe(web.getOrigin())
+    const mcpResponse = await fetch(`${String(config.httpOrigin)}/ext/mcp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ op: 'status' }),
+    })
+    expect(mcpResponse.status).toBe(200)
+    expect(await mcpResponse.json()).toMatchObject({ ok: true, op: 'status', status: { extensionConnected: true } })
     expect(tools.get('browser_click')).toBeDefined()
     expect(tools.get('browser_navigate')).toBeDefined()
     expect(tools.get('browser_tabs')).toBeDefined()

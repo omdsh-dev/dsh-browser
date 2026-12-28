@@ -104,25 +104,27 @@ export function createMcpHandler(deps: McpRouteDeps): (req: IncomingMessage, res
   return async (req, res) => {
     const cancel = attachClientCancel(req, res)
     try {
-      const raw = await readBody(req)
       const header = req.headers.authorization
       const authorization = Array.isArray(header) ? header[0] : header
-      const reply = await handleMcpBody(deps, {
+      const auth = {
         method: req.method,
         remoteAddress: req.socket.remoteAddress,
         authorization,
-      }, raw, cancel.signal)
-      res.writeHead(reply.status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      res.end(reply.body)
-    } catch (error) {
-      if (error instanceof McpBodyTooLargeError) {
-        if (!res.headersSent) {
-          res.writeHead(413, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-          res.end(JSON.stringify({ ok: false, code: 'bad-request', message: 'body too large' }))
-        }
+      }
+      const denied = authorizeMcpRequest(auth, deps)
+      if (denied !== undefined) {
+        req.resume()
+        writeReply(res, denied)
         return
       }
-      if (!res.headersSent) {
+      const raw = await readBody(req)
+      writeReply(res, await handleMcpBody(deps, auth, raw, cancel.signal))
+    } catch (error) {
+      if (error instanceof McpBodyTooLargeError) {
+        rejectOversizedBody(req, res)
+        return
+      }
+      if (!res.headersSent && !res.destroyed) {
         res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         res.end(JSON.stringify({ ok: false, code: 'internal', message: error instanceof Error ? error.message : String(error) }))
       }
@@ -153,6 +155,7 @@ function attachClientCancel(
   const onReqAborted = (): void => { abort() }
   res.on('close', onResClose)
   req.on('aborted', onReqAborted)
+  if (res.destroyed) abort()
   return {
     signal: ac.signal,
     dispose: () => {
@@ -207,19 +210,88 @@ function jsonReply(status: number, body: unknown): RouteReply {
   return { status, body: JSON.stringify(body) }
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = []
-  let total = 0
-  for await (const chunk of req) {
-    const buf = chunkBuffer(chunk)
-    total += buf.length
-    if (total > MCP_MAX_BODY_BYTES) {
-      req.destroy()
-      throw new McpBodyTooLargeError()
-    }
-    chunks.push(buf)
+function writeReply(res: ServerResponse, reply: RouteReply): void {
+  if (res.destroyed) return
+  res.writeHead(reply.status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+  res.end(reply.body)
+}
+
+/** How long an oversized upload may keep draining before the socket is dropped. */
+const OVERSIZED_DRAIN_MS = 2_000
+
+/**
+ * Answer 413 and let the client finish sending, so it reads the status
+ * instead of a reset connection. The rest of the body is discarded unread.
+ */
+function rejectOversizedBody(req: IncomingMessage, res: ServerResponse): void {
+  if (res.headersSent || res.destroyed) return
+  const reply = jsonReply(413, { ok: false, code: 'bad-request', message: 'body too large' })
+  res.writeHead(reply.status, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    'content-length': String(Buffer.byteLength(reply.body)),
+  })
+  res.end(reply.body)
+  if (req.readableEnded) return
+  const drop = setTimeout(() => { req.destroy() }, OVERSIZED_DRAIN_MS)
+  drop.unref()
+  const done = (): void => { clearTimeout(drop) }
+  req.once('end', done)
+  req.once('close', done)
+  req.once('error', done)
+  req.resume()
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  const declared = Number(req.headers['content-length'])
+  if (Number.isFinite(declared) && declared > MCP_MAX_BODY_BYTES) {
+    return Promise.reject(new McpBodyTooLargeError())
   }
-  return Buffer.concat(chunks).toString('utf8')
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    const cleanup = (): void => {
+      req.off('data', onData)
+      req.off('end', onEnd)
+      req.off('error', onError)
+      req.off('close', onClose)
+    }
+    const onData = (chunk: unknown): void => {
+      let buf: Buffer
+      try {
+        buf = chunkBuffer(chunk)
+      } catch (error) {
+        onError(error)
+        return
+      }
+      total += buf.length
+      if (total > MCP_MAX_BODY_BYTES) {
+        chunks.length = 0
+        onError(new McpBodyTooLargeError())
+        return
+      }
+      chunks.push(buf)
+    }
+    const onEnd = (): void => {
+      cleanup()
+      resolve(Buffer.concat(chunks).toString('utf8'))
+    }
+    const onError = (error: unknown): void => {
+      cleanup()
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+    const onClose = (): void => {
+      onError(new Error('request closed before the body was read'))
+    }
+    if (req.destroyed) {
+      onClose()
+      return
+    }
+    req.on('data', onData)
+    req.once('end', onEnd)
+    req.once('error', onError)
+    req.once('close', onClose)
+  })
 }
 
 function chunkBuffer(chunk: unknown): Buffer {

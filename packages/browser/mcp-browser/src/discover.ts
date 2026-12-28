@@ -9,7 +9,9 @@ import {
   BEACON_PORTS,
   BRIDGE_CONFIG_PATH,
   BRIDGE_PATH,
+  isLoopbackHostname,
   LEGACY_BRIDGE_PORTS,
+  loopbackHttpOrigin,
 } from '@yuxianglin/dsh-bridge-browser/src/protocol.ts'
 import { MCP_PATH } from './types.ts'
 
@@ -59,8 +61,9 @@ export function requireLoopbackOrigin(value: string): string {
   }
   if (url.protocol !== 'http:') throw new Error('DSH_MCP_BASE_URL must be http on loopback')
   if (url.pathname !== '/' && url.pathname !== '') throw new Error('DSH_MCP_BASE_URL must be an origin')
-  if (!isLoopbackHost(url.hostname)) throw new Error('DSH_MCP_BASE_URL must be loopback')
-  return url.origin
+  const origin = loopbackHttpOrigin(value)
+  if (origin === undefined) throw new Error('DSH_MCP_BASE_URL must be loopback')
+  return origin
 }
 
 async function probe(ports: readonly number[], fetchImpl: typeof fetch, timeoutMs: number): Promise<string | undefined> {
@@ -94,13 +97,9 @@ function originFromConfig(body: unknown): string | undefined {
   if (!isRecord(body)) return undefined
   // Beacon answers point `wsUrl` at themselves (extension Origin bypass) and
   // name the real host in `httpOrigin` for MCP `POST /ext/mcp`.
-  if (typeof body.httpOrigin === 'string') {
-    try {
-      return requireLoopbackOrigin(body.httpOrigin)
-    } catch {
-      return undefined
-    }
-  }
+  if (body.httpOrigin !== undefined) return loopbackHttpOrigin(body.httpOrigin)
+  // A beacon without `httpOrigin` serves no `/ext/mcp`; keep probing.
+  if (body.beacon === true) return undefined
   const wsUrl = body.wsUrl
   if (typeof wsUrl !== 'string') return undefined
   let url: URL
@@ -111,18 +110,12 @@ function originFromConfig(body: unknown): string | undefined {
   }
   if (url.protocol !== 'ws:') return undefined
   if (url.pathname !== BRIDGE_PATH) return undefined
-  if (!isLoopbackHost(url.hostname)) return undefined
+  if (!isLoopbackHostname(url.hostname)) return undefined
   url.protocol = 'http:'
   url.pathname = ''
   url.search = ''
   url.hash = ''
   return url.origin
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase()
-  // WHATWG URL.hostname keeps brackets for IPv6 literals (`[::1]`).
-  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
 }
 
 export { MCP_PATH }

@@ -1,15 +1,14 @@
-import { Readable } from 'node:stream'
-import { describe, expect, it, vi } from 'vitest'
+import { createServer, request, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BrowserGate, type ToolDispatcher } from '../src/browser-gate.ts'
 import { brandClientId, MCP_MAX_BODY_BYTES } from '../src/mcp-protocol.ts'
 import {
   authorizeMcpRequest,
   createMcpHandler,
   handleMcpBody,
-  McpBodyTooLargeError,
   type McpRouteDeps,
 } from '../src/mcp-route.ts'
-import type { IncomingMessage, ServerResponse } from 'node:http'
 
 const TOKEN = 'fixed-token'
 
@@ -110,89 +109,86 @@ describe('handleMcpBody', () => {
 })
 
 describe('createMcpHandler', () => {
-  it('returns 413 when the streamed body exceeds the limit', async () => {
-    const handler = createMcpHandler(deps(new BrowserGate(tool(), { maxTimeoutMs: 1000 })))
-    const req = Readable.from([Buffer.alloc(MCP_MAX_BODY_BYTES + 1, 0x61)]) as IncomingMessage
-    req.method = 'POST'
-    req.headers = { authorization: `Bearer ${TOKEN}` }
-    Object.defineProperty(req, 'socket', { value: { remoteAddress: '127.0.0.1' } })
-    const chunks: Buffer[] = []
-    const res = {
-      headersSent: false,
-      writableFinished: false,
-      writeHead(status: number) {
-        this.statusCode = status
-        this.headersSent = true
-      },
-      end(body?: string) {
-        this.writableFinished = true
-        if (typeof body === 'string') chunks.push(Buffer.from(body))
-      },
-      on() { return this },
-      off() { return this },
-      statusCode: 0,
-    } as unknown as ServerResponse & { statusCode: number }
-    await handler(req, res)
-    expect(res.statusCode).toBe(413)
-    expect(JSON.parse(Buffer.concat(chunks).toString('utf8'))).toMatchObject({
-      code: 'bad-request',
-      message: 'body too large',
-    })
+  const servers: Server[] = []
+  const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }
+
+  afterEach(async () => {
+    for (const server of servers.splice(0)) {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+    }
   })
 
-  it('aborts the gate call when the IDE closes the response early', async () => {
+  async function listen(route: McpRouteDeps): Promise<string> {
+    const handler = createMcpHandler(route)
+    const server = createServer((req, res) => { void handler(req, res) })
+    servers.push(server)
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+    return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/ext/mcp`
+  }
+
+  it('returns 413 when the declared body length exceeds the limit', async () => {
+    const url = await listen(deps(new BrowserGate(tool(), { maxTimeoutMs: 1000 })))
+    const response = await fetch(url, { method: 'POST', headers, body: 'a'.repeat(MCP_MAX_BODY_BYTES + 1) })
+    expect(response.status).toBe(413)
+    expect(await response.json()).toMatchObject({ code: 'bad-request', message: 'body too large' })
+  })
+
+  it('returns 413 and runs nothing when a chunked body exceeds the limit', async () => {
+    const browser = new BrowserGate(tool(), { maxTimeoutMs: 1000 })
+    const url = await listen(deps(browser))
+    const prefix = JSON.stringify({ op: 'acquire', clientId: '11111111-1111-4111-8111-111111111111', label: 'cursor' })
+    const reply = await new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+      const req = request(url, { method: 'POST', headers }, (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+        res.on('end', () => { resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }) })
+      })
+      req.on('error', reject)
+      req.write(prefix)
+      req.end(' '.repeat(MCP_MAX_BODY_BYTES))
+    })
+    expect(reply.status).toBe(413)
+    expect(JSON.parse(reply.body)).toMatchObject({ code: 'bad-request', message: 'body too large' })
+    expect(browser.status().holder).toBeNull()
+  })
+
+  it('authenticates before reading the body', async () => {
+    const url = await listen(deps(new BrowserGate(tool(), { maxTimeoutMs: 1000 })))
+    const response = await fetch(url, { method: 'POST', body: 'a'.repeat(MCP_MAX_BODY_BYTES + 1) })
+    expect(response.status).toBe(401)
+  })
+
+  it('aborts the gate call when the IDE cancels the request', async () => {
     let seen: AbortSignal | undefined
-    const gate = {
-      status: () => ({ holder: null, ttlMs: 15_000 }),
-      acquire: () => ({ ok: false as const, code: 'busy' as const, message: 'x', holder: { clientId: brandClientId('11111111-1111-4111-8111-111111111111'), label: 'cursor', expiresAt: 1 } }),
-      renew: () => ({ ok: false as const, code: 'lease-expired' as const, message: 'x' }),
-      release: () => ({ ok: false as const, code: 'lease-expired' as const, message: 'x' }),
-      call: (_leaseId: string, _name: string, _args: unknown, signal: AbortSignal) => {
+    const browser = new BrowserGate({
+      hasConnection: () => true,
+      requestTool: (_name, _args, signal) => {
         seen = signal
         return new Promise((resolve) => {
-          signal.addEventListener('abort', () => {
-            resolve({ ok: false as const, code: 'cancelled' as const, message: 'aborted' })
-          }, { once: true })
+          signal.addEventListener('abort', () => { resolve({ text: 'aborted' }) }, { once: true })
         })
       },
-    }
-    const handler = createMcpHandler({
-      ...deps(new BrowserGate(tool(), { maxTimeoutMs: 1000 })),
-      gate,
-      toolTimeoutMs: 60_000,
-    })
-    const body = JSON.stringify({
-      op: 'call',
-      leaseId: '22222222-2222-4222-8222-222222222222',
-      name: 'browser_navigate',
-      args: { url: 'https://example.com' },
-    })
-    const req = Readable.from([body]) as IncomingMessage
-    req.method = 'POST'
-    req.headers = { authorization: `Bearer ${TOKEN}` }
-    Object.defineProperty(req, 'socket', { value: { remoteAddress: '127.0.0.1' } })
-    const listeners = new Map<string, Array<(...args: unknown[]) => void>>()
-    const res = {
-      headersSent: false,
-      writableFinished: false,
-      writeHead() { this.headersSent = true },
-      end() { this.writableFinished = true },
-      on(event: string, fn: (...args: unknown[]) => void) {
-        const list = listeners.get(event) ?? []
-        list.push(fn)
-        listeners.set(event, list)
-        return this
-      },
-      off(event: string, fn: (...args: unknown[]) => void) {
-        const list = listeners.get(event) ?? []
-        listeners.set(event, list.filter((item) => item !== fn))
-        return this
-      },
-    } as unknown as ServerResponse
-    const done = handler(req, res)
+    }, { maxTimeoutMs: 60_000 })
+    const acquired = browser.acquire(brandClientId('11111111-1111-4111-8111-111111111111'), 'cursor')
+    if (!acquired.ok) throw new Error('expected a lease')
+    const url = await listen({ ...deps(browser), toolTimeoutMs: 60_000 })
+    const ide = new AbortController()
+    const pending = fetch(url, {
+      method: 'POST',
+      headers,
+      signal: ide.signal,
+      body: JSON.stringify({
+        op: 'call',
+        leaseId: acquired.lease.leaseId,
+        name: 'browser_navigate',
+        args: { url: 'https://example.com' },
+      }),
+    }).catch((error: unknown) => error)
     await vi.waitFor(() => { expect(seen).toBeDefined() })
-    for (const fn of listeners.get('close') ?? []) fn()
-    await done
-    expect(seen?.aborted).toBe(true)
+    expect(seen?.aborted).toBe(false)
+    ide.abort()
+    await pending
+    await vi.waitFor(() => { expect(seen?.aborted).toBe(true) })
   })
 })

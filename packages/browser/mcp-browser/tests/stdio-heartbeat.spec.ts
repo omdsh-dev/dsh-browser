@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { brandClientId, brandLeaseId } from '@yuxianglin/dsh-bridge-browser/src/mcp-protocol.ts'
 import type { GateClient } from '../src/gate-client.ts'
-import { LeaseHeartbeat } from '../src/stdio.ts'
+import { LeaseHeartbeat, serve } from '../src/stdio.ts'
 import type { McpSession } from '../src/dispatch.ts'
 
 const CLIENT = brandClientId('11111111-1111-4111-8111-111111111111')
@@ -36,6 +36,42 @@ describe('LeaseHeartbeat', () => {
     expect(session.leaseId).toBe(LEASE)
     expect(err.mock.calls.some((call) => String(call[0]).includes('ECONNREFUSED'))).toBe(true)
     beat.stop()
+    err.mockRestore()
+  })
+
+  it('does not overlap renewals', async () => {
+    let finish: (() => void) | undefined
+    const renew = vi.fn(() => new Promise((resolve) => {
+      finish = () => { resolve({ ok: true, lease: { leaseId: LEASE } }) }
+    }))
+    const client = { renew } as unknown as GateClient
+    const session: McpSession = { clientId: CLIENT, label: 'cursor', leaseId: LEASE }
+    const probe = new LeaseHeartbeat(client, session, 60_000) as unknown as HeartbeatProbe
+    const first = probe.tick()
+    await probe.tick()
+    expect(renew).toHaveBeenCalledTimes(1)
+    finish?.()
+    await first
+    const next = probe.tick()
+    expect(renew).toHaveBeenCalledTimes(2)
+    finish?.()
+    await next
+  })
+})
+
+describe('serve', () => {
+  it('shuts down cleanly when releasing the lease fails', async () => {
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const release = vi.fn(async () => { throw new Error('ECONNREFUSED') })
+    const session: McpSession = { clientId: CLIENT, label: 'cursor', leaseId: LEASE }
+    await expect(serve({
+      client: { release } as unknown as GateClient,
+      session,
+      host: { register: () => {}, connect: () => Promise.resolve() },
+      timeoutMs: 1000,
+    })).resolves.toBeUndefined()
+    expect(release).toHaveBeenCalledWith(LEASE)
+    expect(session.leaseId).toBeUndefined()
     err.mockRestore()
   })
 })

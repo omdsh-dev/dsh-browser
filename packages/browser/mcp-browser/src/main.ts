@@ -6,7 +6,8 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -165,10 +166,18 @@ function stdinClosed(): Promise<void> {
   })
 }
 
-function isEntryPoint(): boolean {
-  const argv1 = process.argv[1]
-  if (argv1 === undefined) return false
-  return import.meta.url === pathToFileURL(argv1).href
+/**
+ * Whether this module was launched directly. Compares real paths because
+ * package managers launch the bin through a symlink.
+ * @param argv1 - script path from `process.argv`.
+ */
+export function isEntryPoint(argv1: string | undefined = process.argv[1]): boolean {
+  if (argv1 === undefined || argv1 === '') return false
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
 }
 
 if (isEntryPoint()) {

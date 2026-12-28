@@ -438,22 +438,21 @@ export interface BridgeInstanceInfo {
  * @param bridgePort - port serving the bridge WebSocket.
  * @param info - optional instance metadata.
  * @param beacon - mark the answer as coming from a beacon.
- * @param hostPort - real host webserver port; when set with `beacon`, also
- *   publishes {@link BridgeConfigPayload.httpOrigin} for MCP.
+ * @param hostOrigin - real host webserver origin; when set with `beacon` and
+ *   loopback, also publishes {@link BridgeConfigPayload.httpOrigin} for MCP.
  * @returns the payload to serialize.
  */
 export function bridgeConfigPayload(
   bridgePort: number,
   info: BridgeInstanceInfo = {},
   beacon = false,
-  hostPort?: number,
+  hostOrigin?: string,
 ): BridgeConfigPayload {
+  const httpOrigin = beacon ? loopbackHttpOrigin(hostOrigin) : undefined
   return {
     wsUrl: `ws://127.0.0.1:${String(bridgePort)}${BRIDGE_PATH}`,
     idleClaim: true,
-    ...(beacon && hostPort !== undefined
-      ? { httpOrigin: `http://127.0.0.1:${String(hostPort)}` }
-      : {}),
+    ...(httpOrigin === undefined ? {} : { httpOrigin }),
     ...(beacon ? { beacon: true as const } : {}),
     ...(info.pid === undefined ? {} : { pid: info.pid }),
     ...(info.startedAt === undefined ? {} : { startedAt: info.startedAt }),
@@ -473,12 +472,32 @@ export function isLoopbackBridgeUrl(url: string): boolean {
     return false
   }
   if (parsed.protocol !== 'ws:') return false
-  const hostname = parsed.hostname.toLowerCase()
-  const loopback = hostname === '127.0.0.1'
-    || hostname === 'localhost'
-    || hostname === '[::1]'
-    || hostname === '::1'
-  return loopback && parsed.pathname === BRIDGE_PATH
+  return isLoopbackHostname(parsed.hostname) && parsed.pathname === BRIDGE_PATH
+}
+
+/**
+ * Whether a URL hostname names this machine's loopback interface.
+ * @param hostname - `URL.hostname`; IPv6 literals arrive bracketed.
+ */
+export function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  return host === '127.0.0.1'
+    || host === 'localhost'
+    || host === '[::1]'
+    || host === '::1'
+}
+
+/**
+ * Normalize a plain-HTTP loopback origin.
+ * @param value - candidate origin.
+ * @returns the origin, or undefined when it is not an HTTP loopback origin.
+ */
+export function loopbackHttpOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !URL.canParse(value)) return undefined
+  const url = new URL(value)
+  if (url.protocol !== 'http:' || !isLoopbackHostname(url.hostname)) return undefined
+  if (url.pathname !== '/' || url.username !== '' || url.password !== '') return undefined
+  return url.origin
 }
 
 /**
@@ -492,17 +511,7 @@ export function parseBridgeConfigPayload(value: unknown): BridgeConfigPayload | 
   if (typeof value !== 'object' || value === null) return undefined
   const body = value as Record<string, unknown>
   if (typeof body.wsUrl !== 'string' || !isLoopbackBridgeUrl(body.wsUrl)) return undefined
-  let httpOrigin: string | undefined
-  if (typeof body.httpOrigin === 'string') {
-    try {
-      const origin = new URL(body.httpOrigin)
-      if (origin.protocol === 'http:' && (origin.hostname === '127.0.0.1' || origin.hostname === 'localhost' || origin.hostname === '[::1]' || origin.hostname === '::1') && (origin.pathname === '/' || origin.pathname === '')) {
-        httpOrigin = origin.origin
-      }
-    } catch {
-      httpOrigin = undefined
-    }
-  }
+  const httpOrigin = loopbackHttpOrigin(body.httpOrigin)
   return {
     wsUrl: body.wsUrl,
     ...(body.idleClaim === true ? { idleClaim: true as const } : {}),

@@ -16,7 +16,7 @@
     "start": "node lib/main.js",
     "test": "vitest run",
     "typecheck": "tsc -b --pretty false",
-    "build": "tsc -b --pretty false"
+    "build": "tsc -b --pretty false && node -e \"require('node:fs').chmodSync('lib/main.js', 0o755)\""
   },
   "dependencies": {
     "@deepseek-ai/dsh-home-paths": "0.4.0-rc.1",

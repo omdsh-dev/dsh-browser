@@ -22,14 +22,14 @@ const restrictsLowPorts = process.platform === 'linux' && process.getuid?.() !==
 async function startBeacon(
   ports: number[],
   info?: { pid: number; startedAt: string },
-  hostPort?: number,
+  hostOrigin?: () => string | undefined,
 ): Promise<DiscoveryBeacon> {
   const acceptor = new WebSocketServer({ noServer: true })
   acceptors.push(acceptor)
   const beacon = await startDiscoveryBeacon({
     ports,
     info,
-    ...(hostPort === undefined ? {} : { hostPort }),
+    ...(hostOrigin === undefined ? {} : { hostOrigin }),
     onUpgrade: (req, socket, head, ifIdle) => {
       acceptor.handleUpgrade(req, socket, head, ws => { ws.send(JSON.stringify({ ifIdle })) })
     },
@@ -153,15 +153,24 @@ describe('startDiscoveryBeacon', () => {
     })
   })
 
-  it('includes httpOrigin when the host HTTP port is known', async () => {
+  it('includes the current httpOrigin once the host HTTP origin is known', async () => {
     const port = await freePort()
-    await startBeacon([port], undefined, 56_751)
+    let origin: string | undefined
+    await startBeacon([port], undefined, () => origin)
+    expect(JSON.parse((await send(port, '/ext/bridge-config')).body)).not.toHaveProperty('httpOrigin')
+    origin = 'http://127.0.0.1:56751'
     const response = await send(port, '/ext/bridge-config')
     expect(JSON.parse(response.body)).toMatchObject({
       wsUrl: `ws://127.0.0.1:${port}/ext/bridge`,
       beacon: true,
       httpOrigin: 'http://127.0.0.1:56751',
     })
+    origin = 'http://[::1]:56751'
+    expect(JSON.parse((await send(port, '/ext/bridge-config')).body).httpOrigin).toBe('http://[::1]:56751')
+    for (const unusable of ['https://127.0.0.1:56751', 'http://10.0.0.7:56751']) {
+      origin = unusable
+      expect(JSON.parse((await send(port, '/ext/bridge-config')).body)).not.toHaveProperty('httpOrigin')
+    }
   })
 
   it('moves to the next candidate when the first port is taken', async () => {

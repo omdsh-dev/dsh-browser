@@ -49,14 +49,20 @@ export async function serve(deps: ServeDeps): Promise<void> {
     beat.stop()
     const leaseId = deps.session.leaseId
     if (leaseId !== undefined) {
-      await deps.client.release(leaseId)
       delete deps.session.leaseId
+      try {
+        await deps.client.release(leaseId)
+      } catch (error: unknown) {
+        // The lease expires on its own when the host is gone.
+        reportLeaseError('release', error)
+      }
     }
   }
 }
 
 export class LeaseHeartbeat {
   private timer: ReturnType<typeof setInterval> | undefined
+  private renewing = false
   private readonly client: GateClient
   private readonly session: McpSession
   private readonly intervalMs: number
@@ -82,7 +88,8 @@ export class LeaseHeartbeat {
 
   private async tick(): Promise<void> {
     const leaseId = this.session.leaseId
-    if (leaseId === undefined) return
+    if (leaseId === undefined || this.renewing) return
+    this.renewing = true
     try {
       const renewed = await this.client.renew(leaseId)
       if (!renewed.ok) {
@@ -91,8 +98,14 @@ export class LeaseHeartbeat {
         if (this.session.leaseId === leaseId) delete this.session.leaseId
       }
     } catch (error: unknown) {
-      const detail = error instanceof Error ? error.message : String(error)
-      process.stderr.write(`dsh-browser-mcp: lease renew failed: ${detail}\n`)
+      reportLeaseError('renew', error)
+    } finally {
+      this.renewing = false
     }
   }
+}
+
+function reportLeaseError(op: 'renew' | 'release', error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`dsh-browser-mcp: lease ${op} failed: ${detail}\n`)
 }

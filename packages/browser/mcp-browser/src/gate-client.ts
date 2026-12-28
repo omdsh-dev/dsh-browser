@@ -5,6 +5,7 @@
  */
 
 import {
+  MCP_LEASE_TTL_MS,
   MCP_PATH,
   parseMcpResponse,
   type ClientId,
@@ -73,7 +74,7 @@ export class HttpGateClient implements GateClient {
   }
 
   renew(leaseId: LeaseId): Promise<RenewResult> {
-    return this.post({ op: 'renew', leaseId }).then((body) => {
+    return this.post({ op: 'renew', leaseId }, AbortSignal.timeout(MCP_LEASE_TTL_MS)).then((body) => {
       if (!body.ok) return body
       if (body.op !== 'renew') throw new GateTransportError('renew returned the wrong op')
       return { ok: true, lease: body.lease }
