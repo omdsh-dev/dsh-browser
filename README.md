@@ -13,7 +13,7 @@ New here? The [project website](https://omdsh-dev.github.io/dsh-browser/) walks 
 Pages become structured text with a numbered inventory of interactive elements. Each control also keeps a stable ref such as `e12`. Tools address elements by ref, number, or selector; `browser_screenshot` captures the controlled tab's viewport after approval. The side panel also accepts PNG, JPEG, WebP, and GIF attachments when the host advertises image support.
 
 > [!IMPORTANT]
-> The workspace is pinned to DSH 0.3.0-rc.1. Upgrade DSH Desktop or your CLI host to this version before installing the plugin.
+> The plugin supports DSH 0.3.0-rc.1 through the 0.4 releases. The workspace itself runs DSH 0.4.0-rc.1.
 
 ## Quick install
 
@@ -133,10 +133,10 @@ Start the managed installation with:
 cd ~/.dsh/dsh-browser && pnpm start
 ```
 
-From a source checkout, run `pnpm start` in the repository root. The exact supported public runtime is:
+From a source checkout, run `pnpm start` in the repository root. The public runtime used by this workspace is:
 
 ```sh
-npx @deepseek-ai/dsh@0.3.0-rc.1 web
+npx @deepseek-ai/dsh@0.4.0-rc.1 web
 ```
 
 Local Chrome and Edge use requires no configuration; Firefox requires the local bridge token described above. Open a page, click the DeepSeek whale icon, and wait for **Connected**. Existing HTTP(S) tabs are instrumented on the first action. On browser-protected pages and extension stores, the model can read tab metadata and use browser-level HTTP(S) navigation, back, forward, and reload, but it cannot inspect or operate the protected page DOM.

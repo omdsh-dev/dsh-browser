@@ -17,7 +17,7 @@ Page snapshots contain structured text with numbered controls and masked form fi
 | `devToolsMaxChars` | `number` | 24000 | Upper bound on one developer-tools result's characters, minimum 500. |
 | `sessionWorkspacePath` | `string` | `~/.dsh/browser-sessions` | Dedicated Host Workspace for extension-created sessions. The plugin creates and idempotently registers the directory on the first implicit `session.create`; the session cwd becomes this path, so the GUI shows a `browser-sessions` workspace group. Set `""` to keep sessions Ungrouped. |
 | `deferSessionCreate` | `boolean` | `true` | Sessions materialize only on the first message: `session.create` answers with a provisional id (nothing persisted), history reads empty, and the first `session.prompt` creates the real session (same id, original payload). Opening the panel without chatting leaves zero trace in the session store/GUI. |
-| `beacon` | `boolean` | `true` | Serve discovery and the bridge WebSocket on a dedicated loopback port. Required for browser-extension connections to DSH 0.3. Activation fails if no candidate port can bind. |
+| `beacon` | `boolean` | `true` | Serve discovery and the bridge WebSocket on a dedicated loopback port. Required for browser-extension connections to DSH 0.3 and 0.4. Activation fails if no candidate port can bind. |
 | `beaconPorts` | `number[]` | `43189…43198` | Candidate beacon ports, tried in order until one binds; the first free port wins, which keeps several local instances discoverable. Ignored when `beacon` is false. |
 
 Workspace grouping is best-effort. If the composition has no workspace domain, directory creation fails, or `workspace.create` rejects the path, the plugin logs one warning and sends every session creation without an injected workspace so browser chat remains usable.
@@ -32,7 +32,7 @@ The package declares `dsh.bundle.patch` as `./cordis.patch.yml`. The installer r
 
 The bridge and extension share one pnpm workspace. Bridge source imports `@deepseek-ai/cordis` and `@deepseek-ai/schemastery` directly, and its DSH dependencies match the workspace's pinned release. The root build builds the bridge before the extension.
 
-The package requires DSH `^0.3.0-rc.1`, Cordis `~4.2.0`, and Node.js `^24.22.3 || >=26.13.1`. Upgrade DSH Desktop or the CLI host before installing. `engines.dsh` and `dsh.manifestVersion: 1` let DSH check compatibility before activation; the Plugins page reads the title, description and icon from the package resources.
+The package requires DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`, Cordis `~4.2.0 || ~4.3.0`, and Node.js `^24.22.3 || >=26.13.1`. `engines.dsh` and `dsh.manifestVersion: 1` let DSH check compatibility before activation; the Plugins page reads the title, description and icon from the package resources.
 
 ## Host methods the panel drives
 
