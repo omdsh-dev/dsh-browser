@@ -356,6 +356,29 @@ async function mountBridge(
     },
   }
   ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+  // Keep credentials off the anonymous discovery routes, including the beacon.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/ext/bridge-token',
+    auth: 'required',
+    handler: (req, res) => {
+      res.setHeader('cache-control', 'no-store')
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST' })
+        res.end()
+        return
+      }
+      if (!isSameOriginLoopbackRequest(req) || !req.headers.origin
+        || !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/iu.test(req.headers.host ?? '')
+        || req.headers['x-dsh-bridge'] !== 'settings') {
+        res.writeHead(403)
+        res.end()
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ token: tokenRes.token }))
+    },
+  }), 'bridge-browser: /ext/bridge-token route')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: BRIDGE_UPDATE_CHECK_PATH,

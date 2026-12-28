@@ -55,7 +55,7 @@ export interface DiscoveryProgress {
 /** Side effects one pass needs; all injectable so the runner stays testable. */
 export interface DiscoveryEnv {
   /** Read the discovery answer of one port, or `undefined` when nothing answers. */
-  probe(port: number, timeoutMs: number): Promise<BridgeConfigPayload | undefined>
+  probe(port: number, timeoutMs: number, signal?: AbortSignal): Promise<BridgeConfigPayload | undefined>
   /** Whether the caller still wants results (panel lease, user cancellation). */
   shouldContinue(): boolean
   /** Called once before the first probe and again after every group finishes. */
@@ -102,15 +102,20 @@ export function portOfUrl(url: string | undefined): number | undefined {
  * @param port - loopback port to ask.
  * @param timeoutMs - per-probe budget.
  * @param fetchImpl - injectable fetch.
+ * @param signal - cancel an outstanding probe when its result is no longer needed.
  * @returns the advertised instance, or `undefined` when the port is not a dsh bridge.
  */
 export async function readBridgeConfig(
   port: number,
   timeoutMs: number,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<BridgeConfigPayload | undefined> {
   try {
-    const response = await fetchImpl(discoveryUrl(port), { signal: AbortSignal.timeout(timeoutMs) })
+    const timeout = AbortSignal.timeout(timeoutMs)
+    const response = await fetchImpl(discoveryUrl(port), {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
     if (!response.ok) return undefined
     return parseBridgeConfigPayload(await response.json())
   } catch {
@@ -148,7 +153,7 @@ export function planDiscovery(options: DiscoveryPlanOptions): DiscoveryPlan {
  * Run one discovery pass.
  * @param plan - probe order from {@link planDiscovery}.
  * @param env - probe, cancellation, and progress hooks.
- * @param options - `stopAtFirstHit` ends the pass as soon as a group answers (startup).
+ * @param options - `stopAtFirstHit` selects the first available port in plan order (startup).
  * @returns every instance found, in discovery order.
  */
 export async function discoverInstances(
@@ -181,15 +186,28 @@ export async function discoverInstances(
 
   for (const group of plan.groups) {
     if (!env.shouldContinue()) return snapshot()
-    const answers = await Promise.all(group.ports.map(async port => ({
-      payload: await env.probe(port, GROUP_PROBE_TIMEOUT_MS),
-    })))
-    for (const { payload } of answers) {
-      if (payload !== undefined) record(payload, group.source)
+    // Start in parallel, consume in priority order. A slower, lower-priority
+    // port must neither delay startup nor change which DSH instance wins.
+    const controller = options.stopAtFirstHit ? new AbortController() : undefined
+    const answers = group.ports.map(port =>
+      env.probe(port, GROUP_PROBE_TIMEOUT_MS, controller?.signal).catch(() => undefined),
+    )
+    for (const answer of answers) {
+      const payload = await answer
+      if (!env.shouldContinue()) {
+        controller?.abort()
+        return snapshot()
+      }
+      done += 1
+      if (payload === undefined) continue
+      record(payload, group.source)
+      if (controller) {
+        controller.abort()
+        report()
+        return snapshot()
+      }
     }
-    done += group.ports.length
     report()
-    if (options.stopAtFirstHit && found.size > 0) return snapshot()
   }
 
   return snapshot()
