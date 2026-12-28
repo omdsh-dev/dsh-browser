@@ -157,6 +157,17 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     requiresLease: true,
   },
   {
+    name: 'browser_open_window',
+    description: 'Open an HTTP(S) URL in a new window as the controlled target.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { url: { type: 'string' }, focused: { type: 'boolean' } },
+      required: ['url'],
+    },
+    requiresLease: true,
+  },
+  {
     name: 'browser_get_text',
     description: 'Read plain text from the page or a CSS selector.',
     inputSchema: {

@@ -35,6 +35,11 @@ const bridge = JSON.parse(read(bridgeFile))
 bridge.devDependencies = retarget(bridge.devDependencies)
 write(bridgeFile, `${JSON.stringify(bridge, null, 2)}\n`)
 
+const mcpFile = 'packages/browser/mcp-browser/package.json'
+const mcp = JSON.parse(read(mcpFile))
+mcp.dependencies = retarget(mcp.dependencies)
+write(mcpFile, `${JSON.stringify(mcp, null, 2)}\n`)
+
 // The security patch is scoped to the workspace release; this check skips it.
 const settings = read('pnpm-workspace.yaml')
   .replace(/^ {2}'@deepseek-ai\/dsh-upstream-skills@[^\n]*\n/gmu, '')

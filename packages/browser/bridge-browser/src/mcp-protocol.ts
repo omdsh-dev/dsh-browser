@@ -49,6 +49,7 @@ export const PHASE1_TOOL_NAMES = [
   'browser_open_tab',
   'browser_follow_tab',
   'browser_close_tab',
+  'browser_open_window',
   'browser_get_text',
   'browser_wait',
   'browser_clipboard',

@@ -67,10 +67,12 @@ describe('dispatchTool', () => {
     await dispatchTool(client, session, 'browser_navigate', { action: 'back' }, signal, 1000)
     await dispatchTool(client, session, 'browser_tabs', { action: 'open', url: 'https://example.com/new', activate: false }, signal, 1000)
     await dispatchTool(client, session, 'browser_tabs', { action: 'list' }, signal, 1000)
+    await dispatchTool(client, session, 'browser_open_window', { url: 'https://example.com/window', focused: false }, signal, 1000)
     expect(seen).toEqual([
       { name: 'browser_back', args: {} },
       { name: 'browser_open_tab', args: { url: 'https://example.com/new', active: false } },
       { name: 'browser_list_tabs', args: {} },
+      { name: 'browser_open_window', args: { url: 'https://example.com/window', focused: false } },
     ])
   })
 
